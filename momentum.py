@@ -1,36 +1,62 @@
 import time
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional
+
 import requests
-import pandas as pd
-import numpy as np
-from datetime import datetime, date
 from dateutil.relativedelta import relativedelta
-from typing import Optional, Tuple, Dict, Any, List
 
 KIWOOM_HOST = "https://api.kiwoom.com"
 
-def get_daily_price(token: str, code: str, today_str: str) -> pd.DataFrame:
+
+def _to_float(val: Any, default: float = 0.0) -> float:
+    s = str(val if val is not None else "").replace(",", "").strip()
+    if not s or s.lower() == "nan":
+        return default
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
+def _parse_date(val: Any) -> Optional[date]:
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val or "").strip()
+    if not s:
+        return None
+    try:
+        if "-" in s:
+            return datetime.strptime(s[:10], "%Y-%m-%d").date()
+        return datetime.strptime(s[:8], "%Y%m%d").date()
+    except ValueError:
+        return None
+
+
+def get_daily_price(token: str, code: str, today_str: str) -> List[Dict[str, Any]]:
     """
-    키움 API(/api/dostk/mrkcond, ka10086)를 호출하여 
+    키움 API(/api/dostk/mrkcond, ka10086)를 호출하여
     최대 300영업일의 일별 종가를 수집합니다.
     """
-    all_data = []
+    all_data: List[Dict[str, Any]] = []
     next_key = ""
     headers = {
         "Authorization": f"Bearer {token}",
         "api-id": "ka10086",
         "cont-yn": "Y",
         "next-key": next_key,
-        "Content-Type": "application/json;charset=UTF-8"
+        "Content-Type": "application/json;charset=UTF-8",
     }
 
     url = f"{KIWOOM_HOST}/api/dostk/mrkcond"
 
-    for page in range(25):  # 20개씩 반환되므로 최대 25회(500영업일치) 반복
+    for _ in range(25):  # 20개씩 반환되므로 최대 25회(500영업일치) 반복
         headers["next-key"] = next_key
         payload = {
             "stk_cd": str(code),
             "qry_dt": str(today_str).replace("-", ""),
-            "indc_tp": "0"
+            "indc_tp": "0",
         }
 
         try:
@@ -38,7 +64,7 @@ def get_daily_price(token: str, code: str, today_str: str) -> pd.DataFrame:
             if resp.status_code != 200:
                 print(f"   ⚠️ API 응답 에러 ({code}): {resp.status_code} {resp.text}")
                 break
-            
+
             headers_resp = resp.headers
             next_key = headers_resp.get("next-key", "")
             cont_yn = headers_resp.get("cont-yn", "N")
@@ -58,51 +84,62 @@ def get_daily_price(token: str, code: str, today_str: str) -> pd.DataFrame:
             break
 
     if not all_data:
-        return pd.DataFrame()
+        return []
 
-    df = pd.DataFrame(all_data)
-    # 컬럼 표준화: date, open, high, low, close
-    df['date'] = pd.to_datetime(df['date'].astype(str), format="%Y%m%d", errors='coerce')
-    df['close'] = df['close_pric'].astype(str).str.replace(",", "").astype(float).abs()
-    
-    df = df.dropna(subset=['date']).sort_values(by='date', ascending=False).reset_index(drop=True)
-    return df
+    parsed_rows: List[Dict[str, Any]] = []
+    for item in all_data:
+        d = _parse_date(item.get("date"))
+        if d is None:
+            continue
+        close_raw = str(item.get("close_pric", "0")).replace(",", "").strip()
+        try:
+            close_val = abs(float(close_raw))
+        except ValueError:
+            continue
+        parsed_rows.append({"date": d, "close": close_val})
 
-def get_near_price(df: pd.DataFrame, target_date: pd.Timestamp) -> Optional[float]:
-    """target_date 이하의 가장 최근 거래일 종가를 가져옵니다."""
-    matched = df[df['date'] <= target_date]
-    if matched.empty:
-        return None
-    return float(matched.iloc[0]['close'])
+    parsed_rows.sort(key=lambda r: r["date"], reverse=True)
+    return parsed_rows
+
+
+def get_near_price(rows: List[Dict[str, Any]], target_dt: date) -> Optional[float]:
+    """target_dt 이하의 가장 최근 거래일 종가를 가져옵니다."""
+    for r in rows:
+        if r["date"] <= target_dt:
+            return float(r["close"])
+    return None
+
 
 def calc_return_row(token: str, code: str, today_str: str) -> Optional[Dict[str, Any]]:
     """1종목에 대한 1M/3M/6M/1Y 수익률 및 M-Score 계산"""
-    df = get_daily_price(token, code, today_str)
-    if df.empty:
+    rows = get_daily_price(token, code, today_str)
+    if not rows:
         return None
 
-    target_dt = pd.to_datetime(today_str)
-    
-    p0 = get_near_price(df, target_dt)
-    p1 = get_near_price(df, target_dt - relativedelta(months=1))
-    p3 = get_near_price(df, target_dt - relativedelta(months=3))
-    p6 = get_near_price(df, target_dt - relativedelta(months=6))
-    p12 = get_near_price(df, target_dt - relativedelta(months=12))
+    target_dt = _parse_date(today_str)
+    if target_dt is None:
+        raise ValueError(f"올바르지 않은 날짜 형식입니다: {today_str}")
 
-    if p0 is None or p1 is None or p12 is None:
-        print(f"   ⚠️ {code}: 1년치 데이터가 부족합니다 (수집된 행: {len(df)})")
+    p0 = get_near_price(rows, target_dt)
+    p1 = get_near_price(rows, target_dt - relativedelta(months=1))
+    p3 = get_near_price(rows, target_dt - relativedelta(months=3))
+    p6 = get_near_price(rows, target_dt - relativedelta(months=6))
+    p12 = get_near_price(rows, target_dt - relativedelta(months=12))
+
+    if any(v is None or v == 0 for v in (p0, p1, p3, p6, p12)):
+        print(f"   ⚠️ {code}: 1년치 데이터가 부족합니다 (수집된 행: {len(rows)})")
         return None
 
-    today_price = df.iloc[0]['close']
+    today_price = p0
 
     r1 = round(((today_price / p1) - 1) * 100, 2)
     r3 = round(((today_price / p3) - 1) * 100, 2)
     r6 = round(((today_price / p6) - 1) * 100, 2)
     r12 = round(((today_price / p12) - 1) * 100, 2)
-    
+
     m_score = round((12 * r1 + 4 * r3 + 2 * r6 + 1 * r12) / 4, 2)
 
-    print(f"   ✅ {code}: 종가 {int(p0):,}원 | M_score {m_score:.2f}")
+    print(f"   ✅ {code}: 종가 {int(round(p0)):,}원 | M_score {m_score:.2f}")
 
     return {
         "close": int(round(p0)),
@@ -110,29 +147,32 @@ def calc_return_row(token: str, code: str, today_str: str) -> Optional[Dict[str,
         "3M": r3,
         "6M": r6,
         "1Y": r12,
-        "M_score": m_score
+        "M_score": m_score,
     }
 
-def build_return_table(token: str, input_df: pd.DataFrame, today_str: str) -> pd.DataFrame:
-    """전체 대상 종목에 대해 모멘텀 지표를 계산하여 데이터프레임으로 반환"""
-    results = []
-    for _, row in input_df.iterrows():
-        meta = row.to_dict()
-        code = str(meta.get("Code")).zfill(6)
+
+def build_return_table(
+    token: str, input_rows: List[Dict[str, Any]], today_str: str
+) -> List[Dict[str, Any]]:
+    """전체 대상 종목에 대해 모멘텀 지표를 계산하여 리스트로 반환"""
+    results: List[Dict[str, Any]] = []
+    for meta in input_rows:
+        code = str(meta.get("Code", "")).strip().zfill(6)
         print(f"▶ 종목 분석: {meta.get('명칭')} ({code})")
         ret = calc_return_row(token, code, today_str)
         if ret is not None:
-            combined = {**meta, **ret}
+            combined = {**meta, "Code": code, **ret}
             results.append(combined)
         time.sleep(0.1)
 
-    return pd.DataFrame(results)
+    return results
+
 
 def recommend_portfolio(
-    accum_df: pd.DataFrame, 
-    today_str: str, 
-    total_amount: int = 100_000_000
-) -> pd.DataFrame:
+    accum_rows: List[Dict[str, Any]],
+    today_str: str,
+    total_amount: int = 100_000_000,
+) -> List[Dict[str, Any]]:
     """
     사용자 맞춤형 자산 배분 알고리즘:
     1. 총 투자금액: 기본 100,000,000원
@@ -144,131 +184,159 @@ def recommend_portfolio(
        - 일반 케이스:
          -> 1순위: 30%, 2순위: 20%, 3순위: 20%
     """
-    today_dt = pd.to_datetime(today_str)
-    
-    # 당일 데이터 추출
-    curr_df = accum_df[pd.to_datetime(accum_df['Date']) == today_dt].copy()
-    if curr_df.empty:
-        # 가장 최근 날짜 사용
-        latest_date = pd.to_datetime(accum_df['Date']).max()
-        curr_df = accum_df[pd.to_datetime(accum_df['Date']) == latest_date].copy()
+    norm_rows: List[Dict[str, Any]] = []
+    for r in accum_rows:
+        dt = _parse_date(r.get("Date"))
+        if dt is None:
+            continue
+        norm_rows.append(
+            {
+                "분류": str(r.get("분류", "")).strip(),
+                "자산군": str(r.get("자산군", "")).strip(),
+                "유형": str(r.get("유형", "")).strip(),
+                "명칭": str(r.get("명칭", "")).strip(),
+                "Code": str(r.get("Code", "")).strip().zfill(6),
+                "close": int(round(_to_float(r.get("close"), 0.0))),
+                "1M": _to_float(r.get("1M"), 0.0),
+                "3M": _to_float(r.get("3M"), 0.0),
+                "6M": _to_float(r.get("6M"), 0.0),
+                "1Y": _to_float(r.get("1Y"), 0.0),
+                "M_score": _to_float(r.get("M_score"), 0.0),
+                "Date": dt.strftime("%Y-%m-%d"),
+                "_dt": dt,
+            }
+        )
+
+    if not norm_rows:
+        raise ValueError("누적 데이터가 비어 있습니다.")
+
+    today_dt = _parse_date(today_str)
+    curr_rows = [dict(r) for r in norm_rows if r["_dt"] == today_dt]
+    if not curr_rows:
+        latest_date = max(r["_dt"] for r in norm_rows)
+        curr_rows = [dict(r) for r in norm_rows if r["_dt"] == latest_date]
         today_dt = latest_date
 
     # 약 30일 전 기준 M-score 가져와서 delta_M 계산
-    target_prev_dt = pd.to_datetime(today_dt) - pd.Timedelta(days=30)
-    prev_records = accum_df[pd.to_datetime(accum_df['Date']) <= target_prev_dt].copy()
-    
-    prev_m_map = {}
-    if not prev_records.empty:
-        prev_records = prev_records.sort_values(by=['Code', 'Date'], ascending=[True, False])
-        latest_prev = prev_records.drop_duplicates(subset=['Code'], keep='first')
-        for _, row in latest_prev.iterrows():
-            code_str = str(row['Code']).zfill(6)
-            prev_m_map[code_str] = row['M_score']
+    target_prev_dt = today_dt - timedelta(days=30)
+    prev_records = [r for r in norm_rows if r["_dt"] <= target_prev_dt]
+    prev_records.sort(key=lambda r: r["_dt"], reverse=True)
 
-    curr_df['Code'] = curr_df['Code'].astype(str).str.zfill(6)
-    curr_df['prev_M'] = curr_df['Code'].map(prev_m_map)
-    curr_df['delta_M'] = (curr_df['M_score'] - curr_df['prev_M']).round(2)
-    curr_df['delta_M'] = curr_df['delta_M'].fillna(0.0)
+    prev_m_map: Dict[str, float] = {}
+    for row in prev_records:
+        code_str = row["Code"]
+        if code_str not in prev_m_map:
+            prev_m_map[code_str] = row["M_score"]
+
+    for row in curr_rows:
+        prev_m = prev_m_map.get(row["Code"])
+        row["prev_M"] = prev_m
+        row["delta_M"] = round(row["M_score"] - prev_m, 2) if prev_m is not None else 0.0
 
     # 1. 수비자산 1위 선발 (비중 30%)
-    defensive_df = curr_df[curr_df['분류'] == '수비자산'].sort_values(by='M_score', ascending=False)
-    if defensive_df.empty:
+    defensive_rows = sorted(
+        [r for r in curr_rows if r["분류"] == "수비자산"],
+        key=lambda r: r["M_score"],
+        reverse=True,
+    )
+    if not defensive_rows:
         raise ValueError("수비자산 데이터가 없습니다.")
-    top_defensive = defensive_df.iloc[0].to_dict()
+    top_defensive = dict(defensive_rows[0])
 
     portfolio_items: List[Dict[str, Any]] = []
     selected_codes = set()
 
     # [분석 조건] 수비자산인데 모멘텀지수가 마이너스면 현금보유 권고
-    if top_defensive['M_score'] < 0:
+    if top_defensive["M_score"] < 0:
         cash_item = {
-            '분류': '수비자산',
-            '자산군': '현금성자산',
-            '명칭': '현금 (예수금/CMA)',
-            'Code': '-',
-            'close': 1,
-            'M_score': 0.0,
-            'prev_M': 0.0,
-            'delta_M': 0.0,
-            '비중': 30,
-            '배분구분': '수비자산 (현금보유 30%)'
+            "분류": "수비자산",
+            "자산군": "현금성자산",
+            "명칭": "현금 (예수금/CMA)",
+            "Code": "-",
+            "close": 1,
+            "M_score": 0.0,
+            "prev_M": 0.0,
+            "delta_M": 0.0,
+            "비중": 30,
+            "배분구분": "수비자산 (현금보유 30%)",
         }
         portfolio_items.append(cash_item)
     else:
-        top_defensive['비중'] = 30
-        top_defensive['배분구분'] = '수비자산 1위 (30%)'
+        top_defensive["비중"] = 30
+        top_defensive["배분구분"] = "수비자산 1위 (30%)"
         portfolio_items.append(top_defensive)
-        selected_codes.add(str(top_defensive['Code']))
+        selected_codes.add(str(top_defensive["Code"]))
 
     # 2. 전체 자산 M-score 순위 정렬
-    all_sorted = curr_df.sort_values(by='M_score', ascending=False).reset_index(drop=True)
+    all_sorted = sorted(curr_rows, key=lambda r: r["M_score"], reverse=True)
+    top4 = all_sorted[:4]
 
-    # Top 4 종목 추출 (검사용)
-    top4_df = all_sorted.head(4)
-    
-    # '200'과 '모멘텀주' 식별 헬퍼
-    def is_200(row) -> bool:
-        name = str(row['명칭'])
-        code = str(row['Code'])
+    def is_200(row: Dict[str, Any]) -> bool:
+        name = str(row["명칭"])
+        code = str(row["Code"])
         return "200" in name or code == "294400"
 
-    def is_momentum(row) -> bool:
-        name = str(row['명칭'])
-        code = str(row['Code'])
+    def is_momentum(row: Dict[str, Any]) -> bool:
+        name = str(row["명칭"])
+        code = str(row["Code"])
         return "모멘텀" in name or code == "275280"
 
-    has_200_in_top4 = any(is_200(row) for _, row in top4_df.iterrows())
-    has_mom_in_top4 = any(is_momentum(row) for _, row in top4_df.iterrows())
+    has_200_in_top4 = any(is_200(row) for row in top4)
+    has_mom_in_top4 = any(is_momentum(row) for row in top4)
+
     if has_200_in_top4 and has_mom_in_top4:
-        # [예외 규칙 발동!]
-        # '200'과 '모멘텀주'를 각각 15%씩 배분하여 합쳐서 30%가 되게 함
-        item_200 = all_sorted[all_sorted.apply(is_200, axis=1)].iloc[0].to_dict()
-        item_mom = all_sorted[all_sorted.apply(is_momentum, axis=1)].iloc[0].to_dict()
+        item_200 = dict(next(r for r in all_sorted if is_200(r)))
+        item_mom = dict(next(r for r in all_sorted if is_momentum(r)))
 
-        item_200['비중'] = 15
-        item_200['배분구분'] = '한국대형주 묶음 (15%)'
+        item_200["비중"] = 15
+        item_200["배분구분"] = "한국대형주 묶음 (15%)"
         portfolio_items.append(item_200)
-        selected_codes.add(str(item_200['Code']))
+        selected_codes.add(str(item_200["Code"]))
 
-        item_mom['비중'] = 15
-        item_mom['배분구분'] = '한국대형주 묶음 (15%)'
+        item_mom["비중"] = 15
+        item_mom["배분구분"] = "한국대형주 묶음 (15%)"
         portfolio_items.append(item_mom)
-        selected_codes.add(str(item_mom['Code']))
+        selected_codes.add(str(item_mom["Code"]))
 
-        # 나머지 자산 중 순위 순서대로 20%씩 2개 종목 선발
-        remaining_candidates = all_sorted[~all_sorted['Code'].isin(selected_codes)]
-        for _, row in remaining_candidates.head(2).iterrows():
-            item = row.to_dict()
-            item['비중'] = 20
-            item['배분구분'] = '상위 모멘텀 (20%)'
+        remaining_candidates = [r for r in all_sorted if r["Code"] not in selected_codes]
+        for row in remaining_candidates[:2]:
+            item = dict(row)
+            item["비중"] = 20
+            item["배분구분"] = "상위 모멘텀 (20%)"
             portfolio_items.append(item)
-            selected_codes.add(str(item['Code']))
-
+            selected_codes.add(str(item["Code"]))
     else:
-        # [일반 규칙]
-        # 전체 자산 중 수비 1위를 제외하고 상위 3개 종목을 30%, 20%, 20% 순으로 배분
-        remaining_candidates = all_sorted[~all_sorted['Code'].isin(selected_codes)]
+        remaining_candidates = [r for r in all_sorted if r["Code"] not in selected_codes]
         weights = [30, 20, 20]
-        for i, (_, row) in enumerate(remaining_candidates.head(3).iterrows()):
+        for i, row in enumerate(remaining_candidates[:3]):
             w = weights[i]
-            item = row.to_dict()
-            item['비중'] = w
-            item['배분구분'] = f'상위 모멘텀 {i+1}위 ({w}%)'
+            item = dict(row)
+            item["비중"] = w
+            item["배분구분"] = f"상위 모멘텀 {i + 1}위 ({w}%)"
             portfolio_items.append(item)
-            selected_codes.add(str(item['Code']))
-
-    res_df = pd.DataFrame(portfolio_items)
-    
-    # 매수 금액 및 수량 계산
-    res_df['금액'] = res_df['비중'].apply(lambda w: int(round(total_amount * (w / 100.0))))
-    res_df['예상수량'] = res_df.apply(
-        lambda r: int(r['금액'] // r['close']) if r['close'] > 0 else 0, 
-        axis=1
-    )
+            selected_codes.add(str(item["Code"]))
 
     columns_order = [
-        '분류', '자산군', '명칭', 'Code', 'close', 'M_score', 'delta_M', 
-        '비중', '금액', '예상수량', '배분구분'
+        "분류",
+        "자산군",
+        "명칭",
+        "Code",
+        "close",
+        "M_score",
+        "delta_M",
+        "비중",
+        "금액",
+        "예상수량",
+        "배분구분",
     ]
-    return res_df[[c for c in columns_order if c in res_df.columns]]
+
+    result_rows: List[Dict[str, Any]] = []
+    for item in portfolio_items:
+        amount = int(round(total_amount * (item["비중"] / 100.0)))
+        close_price = int(item["close"])
+        qty = int(amount // close_price) if close_price > 0 else 0
+        item["금액"] = amount
+        item["예상수량"] = qty
+        result_rows.append({c: item[c] for c in columns_order if c in item})
+
+    return result_rows

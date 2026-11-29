@@ -1,6 +1,5 @@
 import os
 import json
-import pandas as pd
 from datetime import datetime
 
 HTML_TEMPLATE = """<!DOCTYPE html>
@@ -489,79 +488,109 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </html>
 """
 
+def _to_float(val, default: float = 0.0) -> float:
+    s = str(val if val is not None else "").replace(",", "").strip()
+    if not s or s.lower() == "nan":
+        return default
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
 def generate_html_report(
-    accum_df: pd.DataFrame, 
-    portfolio_df: pd.DataFrame, 
-    target_date: str, 
+    accum_rows: list,
+    portfolio_rows: list,
+    target_date: str,
     total_amount: int = 100_000_000,
     output_filename: str = None
 ) -> str:
     from jinja2 import Template
 
+    # 0. 누적 행 정규화
+    norm_rows = []
+    for r in accum_rows:
+        date_str = str(r.get("Date", "")).strip()[:10]
+        if not date_str:
+            continue
+        norm_rows.append({
+            "분류": str(r.get("분류", "")).strip(),
+            "자산군": str(r.get("자산군", "")).strip(),
+            "유형": str(r.get("유형", "")).strip(),
+            "명칭": str(r.get("명칭", "")).strip(),
+            "Code": str(r.get("Code", "")).strip().zfill(6),
+            "close": int(round(_to_float(r.get("close"), 0.0))),
+            "1M": _to_float(r.get("1M"), 0.0),
+            "3M": _to_float(r.get("3M"), 0.0),
+            "6M": _to_float(r.get("6M"), 0.0),
+            "1Y": _to_float(r.get("1Y"), 0.0),
+            "M_score": _to_float(r.get("M_score"), 0.0),
+            "Date": date_str,
+        })
+
     # 1. 당일 전체 랭킹
-    target_dt = pd.to_datetime(target_date)
-    curr_df = accum_df[pd.to_datetime(accum_df['Date']) == target_dt].copy()
-    if curr_df.empty:
-        latest_date = pd.to_datetime(accum_df['Date']).max()
-        curr_df = accum_df[pd.to_datetime(accum_df['Date']) == latest_date].copy()
-    
-    all_ranks = curr_df.sort_values(by='M_score', ascending=False).to_dict(orient='records')
+    curr_rows = [r for r in norm_rows if r["Date"] == target_date]
+    if not curr_rows and norm_rows:
+        latest_date = max(r["Date"] for r in norm_rows)
+        curr_rows = [r for r in norm_rows if r["Date"] == latest_date]
+
+    all_ranks = sorted(curr_rows, key=lambda r: r["M_score"], reverse=True)
 
     # 2. AI 코멘터리 생성
     top1 = all_ranks[0] if all_ranks else None
-    cash_holding = any(r['Code'] == '-' or '현금' in str(r['명칭']) for r in portfolio_df.to_dict(orient='records'))
-    
+    cash_holding = any(r.get("Code") == "-" or "현금" in str(r.get("명칭", "")) for r in portfolio_rows)
+
     ai_commentary = f"기준일({target_date}) 전체 자산군 중 1위는 <strong>{top1['명칭']}</strong>(M-Score: {top1['M_score']:.1f})입니다. "
     if cash_holding:
         ai_commentary += "<strong>[수비자산 현금보유 원칙 적용]</strong> 모든 수비자산(채권/달러 등)의 모멘텀 지수가 마이너스를 기록함에 따라 채권 매수 대신 <strong>현금(예수금/CMA) 30% 보유</strong>를 권고합니다. "
     else:
-        def_rows = portfolio_df[portfolio_df['분류'] == '수비자산']
-        def_top = def_rows.iloc[0] if not def_rows.empty else None
+        def_rows = [r for r in portfolio_rows if r.get("분류") == "수비자산"]
+        def_top = def_rows[0] if def_rows else None
         if def_top is not None:
             ai_commentary += f"수비자산 중에서는 <strong>{def_top['명칭']}</strong>(M-Score: {def_top['M_score']:.1f})이 양호한 모멘텀으로 30% 배정되었습니다. "
 
-    is_split_applied = any("15%" in str(b) for b in portfolio_df['배분구분'])
+    is_split_applied = any("15%" in str(r.get("배분구분", "")) for r in portfolio_rows)
     if is_split_applied:
         ai_commentary += "공격자산 부문에서는 코스피 200과 한국 모멘텀 팩터가 동시에 상위권에 올랐으나, 한국 시장 편중 리스크를 분산하기 위해 각각 15%씩 균등 분할 배분되었습니다."
     else:
         ai_commentary += "상위 모멘텀 자산군을 중심으로 분산 투자하여 추세를 반영했습니다."
 
     # 3. 전체 시계열 트렌드 데이터 (전체 날짜 전달 -> 프론트에서 3M/6M/1Y/ALL 슬라이싱 및 Auto-scaling)
-    sub_df = accum_df.copy()
-    sub_df['DateStr'] = pd.to_datetime(sub_df['Date']).dt.strftime('%y.%m.%d')
-    dates = sorted(sub_df['DateStr'].unique().tolist())
+    raw_dates = sorted({r["Date"] for r in norm_rows})
+    dates = [f"{d[2:4]}.{d[5:7]}.{d[8:10]}" for d in raw_dates]
+    all_stock_names = {r["명칭"] for r in norm_rows}
 
     # 기본 추천 포트폴리오 종목들 (현금 제외)
-    target_stocks = [r['명칭'] for r in portfolio_df.to_dict(orient='records') if r['Code'] != '-']
+    target_stocks = [r["명칭"] for r in portfolio_rows if r.get("Code") != "-"]
 
     # 사용자 필수 지정 비교 종목: S&P, 200TR, 금, 달러단기채, 30년국채, 10년국채
     mandatory_stocks = [
-        'KODEX 미국S&P500', 
-        'KIWOOM 200TR', 
-        'ACE KRX금현물', 
-        'TIGER 미국달러단기채권액티브',
-        'ACE 미국30년국채액티브',
-        'KIWOOM 국고채10년'
+        "KODEX 미국S&P500",
+        "KIWOOM 200TR",
+        "ACE KRX금현물",
+        "TIGER 미국달러단기채권액티브",
+        "ACE 미국30년국채액티브",
+        "KIWOOM 국고채10년"
     ]
     for s in mandatory_stocks:
-        if s not in target_stocks and s in sub_df['명칭'].values:
+        if s not in target_stocks and s in all_stock_names:
             target_stocks.append(s)
 
     # 추가로 전체 상위 7개 랭킹 종목들도 포함
     for r in all_ranks[:7]:
-        if r['명칭'] not in target_stocks and r['명칭'] in sub_df['명칭'].values:
-            target_stocks.append(r['명칭'])
+        if r["명칭"] not in target_stocks and r["명칭"] in all_stock_names:
+            target_stocks.append(r["명칭"])
 
     # 종목별 분류(공격자산 / 수비자산) 매핑
-    category_map = dict(zip(sub_df['명칭'], sub_df['분류']))
+    category_map = {r["명칭"]: r["분류"] for r in norm_rows}
 
     series_list = []
     for stock_name in target_stocks:
-        stk_data = sub_df[sub_df['명칭'] == stock_name].sort_values(by='Date')
-        m_map = dict(zip(stk_data['DateStr'], stk_data['M_score']))
-        data_points = [round(m_map.get(d, 0), 2) if d in m_map else None for d in dates]
+        stk_data = sorted((r for r in norm_rows if r["명칭"] == stock_name), key=lambda r: r["Date"])
+        m_map = {r["Date"]: r["M_score"] for r in stk_data}
+        data_points = [round(m_map[d], 2) if d in m_map else None for d in raw_dates]
         cat = category_map.get(stock_name, "공격자산")
-        is_defensive = (cat == '수비자산')
+        is_defensive = (cat == "수비자산")
         series_list.append({
             "name": stock_name,
             "category": cat,
@@ -570,7 +599,7 @@ def generate_html_report(
         })
 
     trend_json = json.dumps({"dates": dates, "series": series_list}, ensure_ascii=False)
-    portfolio_json = json.dumps(portfolio_df.to_dict(orient='records'), ensure_ascii=False)
+    portfolio_json = json.dumps(portfolio_rows, ensure_ascii=False)
 
     template = Template(HTML_TEMPLATE)
     rendered_html = template.render(

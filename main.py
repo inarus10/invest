@@ -1,17 +1,25 @@
-import os
-import sys
 import argparse
-import calendar
+import csv
+import os
 import webbrowser
-from datetime import datetime, date, timedelta
-import pandas as pd
+from datetime import date, datetime, timedelta
 
 import auth
 import momentum
 import report_generator
+import sms_notifier
 
 ACCUM_FILE = "accum_final_df.csv"
 INPUT_FILE = "input_df.csv"
+ACCUM_COLUMNS = ["분류", "자산군", "유형", "명칭", "Code", "close", "1M", "3M", "6M", "1Y", "M_score", "Date"]
+
+
+def read_csv_rows(filepath: str) -> list:
+    if not os.path.exists(filepath):
+        return []
+    with open(filepath, "r", encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
 
 def is_rebalance_day(target_date: date) -> bool:
     """
@@ -19,35 +27,54 @@ def is_rebalance_day(target_date: date) -> bool:
     """
     if target_date.day == 15:
         return True
-    
+
     # 내일이 1일이면 오늘이 마지막 날
     tomorrow = target_date + timedelta(days=1)
     if tomorrow.day == 1:
         return True
-    
+
     return False
 
-def update_database(accum_df: pd.DataFrame, new_rows_df: pd.DataFrame, target_date_str: str) -> pd.DataFrame:
+
+def update_database(accum_rows: list, new_rows: list, target_date_str: str) -> list:
     """
     누적 데이터베이스에 신규 수집된 데이터를 병합하고 중복 제거 후 저장
     """
-    new_rows_df = new_rows_df.copy()
-    new_rows_df['Date'] = target_date_str
+    tagged_new = []
+    for row in new_rows:
+        item = dict(row)
+        item["Date"] = target_date_str
+        tagged_new.append(item)
 
     # 기존 데이터에서 해당 날짜 데이터가 이미 있으면 갱신을 위해 제거
-    cleaned_df = accum_df[accum_df['Date'] != target_date_str].copy()
-    updated_df = pd.concat([new_rows_df, cleaned_df], ignore_index=True)
-    
-    # 날짜 최신순 정렬
-    updated_df['Date_dt'] = pd.to_datetime(updated_df['Date'])
-    updated_df = updated_df.sort_values(by=['Date_dt', 'M_score'], ascending=[False, False]).drop(columns=['Date_dt'])
+    cleaned_rows = [r for r in accum_rows if str(r.get("Date", "")).strip() != target_date_str]
+    updated_rows = tagged_new + cleaned_rows
+
+    # 날짜 최신순, M_score 내림차순 정렬
+    updated_rows.sort(
+        key=lambda r: (str(r.get("Date", "")).strip(), momentum._to_float(r.get("M_score"), 0.0)),
+        reverse=True,
+    )
 
     # CSV 저장 (utf-8-sig로 한글 및 엑셀 호환 보장)
-    updated_df.to_csv(ACCUM_FILE, index=False, encoding='utf-8-sig')
-    print(f"💾 누적 데이터 저장 완료 ({ACCUM_FILE}, 총 {len(updated_df)}행)")
-    return updated_df
+    with open(ACCUM_FILE, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=ACCUM_COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(updated_rows)
 
-def run_rebalance_pipeline(target_date_str: str, total_amount: int = 100_000_000, force: bool = False, report_only: bool = False, open_browser: bool = False, push: bool = False):
+    print(f"💾 누적 데이터 저장 완료 ({ACCUM_FILE}, 총 {len(updated_rows)}행)")
+    return updated_rows
+
+
+def run_rebalance_pipeline(
+    target_date_str: str,
+    total_amount: int = 100_000_000,
+    force: bool = False,
+    report_only: bool = False,
+    open_browser: bool = False,
+    push: bool = False,
+    sms: bool = False,
+):
     """
     지정된 날짜 기준 키움 API 주가 수집 -> M-score 계산 -> 누적 DB 갱신 -> 리포트 생성
     """
@@ -57,14 +84,11 @@ def run_rebalance_pipeline(target_date_str: str, total_amount: int = 100_000_000
         print(f"ℹ️ {target_date_str}은 15일이나 말일이 아닙니다. (강제 실행하려면 --force 사용)")
         return
 
-    print(f"==================================================")
+    print("==================================================")
     print(f"🚀 모멘텀 포트폴리오 파이프라인 시작 (기준일: {target_date_str})")
-    print(f"==================================================")
+    print("==================================================")
 
-    if os.path.exists(ACCUM_FILE):
-        accum_df = pd.read_csv(ACCUM_FILE, encoding='utf-8-sig', dtype={'Code': str})
-    else:
-        accum_df = pd.DataFrame()
+    accum_rows = read_csv_rows(ACCUM_FILE)
 
     if not report_only:
         # 1. 키움 API 토큰 획득
@@ -73,44 +97,57 @@ def run_rebalance_pipeline(target_date_str: str, total_amount: int = 100_000_000
         # 2. 관심 자산 목록 로드
         if not os.path.exists(INPUT_FILE):
             raise FileNotFoundError(f"{INPUT_FILE} 파일을 찾을 수 없습니다.")
-        input_df = pd.read_csv(INPUT_FILE, encoding='utf-8-sig', dtype={'Code': str})
+        input_rows = read_csv_rows(INPUT_FILE)
 
         # 3. 주가 수집 및 모멘텀 지표 계산
-        print(f"\n📡 키움 API 주가 데이터 수집 및 M-score 계산 중...")
+        print("\n📡 키움 API 주가 데이터 수집 및 M-score 계산 중...")
         today_api_str = target_date_str.replace("-", "")
-        return_df = momentum.build_return_table(token, input_df, today_api_str)
+        return_rows = momentum.build_return_table(token, input_rows, today_api_str)
 
-        if return_df.empty:
+        if not return_rows:
             print("❌ 데이터 수집 실패: 수집된 종목이 없습니다.")
             return
 
         # 4. 누적 DB 업데이트
-        accum_df = update_database(accum_df, return_df, target_date_str)
+        accum_rows = update_database(accum_rows, return_rows, target_date_str)
     else:
         print(f"⚡ 로컬 누적 데이터({ACCUM_FILE})를 기반으로 리포트를 즉시 생성합니다.")
 
     # 5. 사용자 맞춤형 포트폴리오 추천 산출
-    print(f"\n🎯 포트폴리오 추천 및 자산 배분 비중 계산...")
-    rec_df = momentum.recommend_portfolio(accum_df, target_date_str, total_amount=total_amount)
-    
+    print("\n🎯 포트폴리오 추천 및 자산 배분 비중 계산...")
+    rec_rows = momentum.recommend_portfolio(accum_rows, target_date_str, total_amount=total_amount)
+
     print("\n--- [추천 포트폴리오 요약] ---")
-    cols_to_print = [c for c in ['배분구분', '명칭', 'Code', 'close', 'M_score', 'delta_M', '비중', '금액', '예상수량'] if c in rec_df.columns]
-    print(rec_df[cols_to_print].to_string(index=False))
+    for r in rec_rows:
+        print(
+            f"{r['배분구분']:<18} | {r['명칭']:<22} ({r['Code']}) | "
+            f"종가 {int(r['close']):>8,}원 | M {float(r['M_score']):>6.2f} (Δ{float(r['delta_M']):>+6.2f}) | "
+            f"비중 {int(r['비중']):>2}% | {int(r['금액']):>11,}원 | {int(r['예상수량']):>4,}주"
+        )
 
     # 6. 인터랙티브 HTML 대시보드 리포트 생성
-    print(f"\n📑 인터랙티브 HTML 대시보드 리포트 생성 중...")
+    print("\n📑 인터랙티브 HTML 대시보드 리포트 생성 중...")
     report_file = report_generator.generate_html_report(
-        accum_df=accum_df,
-        portfolio_df=rec_df,
+        accum_rows=accum_rows,
+        portfolio_rows=rec_rows,
         target_date=target_date_str,
-        total_amount=total_amount
+        total_amount=total_amount,
     )
 
     print(f"\n✨ 모든 작업 완료! 리포트 파일: {report_file}")
-    
+
     # 7. GitHub 원격 저장소 자동 푸시 (옵션)
     if push:
         push_to_github(target_date_str)
+
+    # 8. 솔라피(Solapi) 리포트 알림 문자 발송 (옵션)
+    if sms:
+        print("\n📱 솔라피(Solapi) 리포트 알림 문자 발송 중...")
+        try:
+            sms_notifier.send_rebalance_report_sms(target_date_str, rec_rows)
+        except Exception as e:
+            print(f"⚠️ 문자 발송 중 오류: {e}")
+            raise
 
     if open_browser and os.path.exists(report_file):
         try:
@@ -119,13 +156,17 @@ def run_rebalance_pipeline(target_date_str: str, total_amount: int = 100_000_000
             pass
     return report_file
 
+
 def push_to_github(target_date_str: str):
     import subprocess
-    git_bin = os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Git.MinGit_Microsoft.Winget.Source_8wekyb3d8bbwe\cmd\git.exe")
+
+    git_bin = os.path.expandvars(
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Git.MinGit_Microsoft.Winget.Source_8wekyb3d8bbwe\cmd\git.exe"
+    )
     if not os.path.exists(git_bin):
         git_bin = "git"
-    
-    print(f"\n🚀 GitHub(inarus10/invest) 최신 리포트 자동 업로드 중...")
+
+    print("\n🚀 GitHub(inarus10/invest) 최신 리포트 자동 업로드 중...")
     try:
         subprocess.run([git_bin, "add", "."], check=True, capture_output=True)
         commit_msg = f"Update rebalancing report: {target_date_str}"
@@ -138,6 +179,7 @@ def push_to_github(target_date_str: str):
     except Exception as e:
         print(f"⚠️ GitHub 푸시 중 오류: {e}")
 
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="키움 API 기반 모멘텀 포트폴리오 자동화")
     parser.add_argument("--date", type=str, help="분석 기준일 (YYYY-MM-DD), 미입력시 오늘 날짜")
@@ -147,13 +189,29 @@ if __name__ == "__main__":
     parser.add_argument("--report-only", action="store_true", help="API 호출 없이 로컬 DB 기반으로 리포트만 재생성")
     parser.add_argument("--open", action="store_true", help="완료 후 기본 웹브라우저로 리포트 자동 열기")
     parser.add_argument("--push", action="store_true", help="생성 후 GitHub에 자동 커밋 & 푸시")
+    parser.add_argument("--sms", action="store_true", help="완료 후 솔라피(Solapi)로 리포트 요약 및 링크 문자 발송")
 
     args = parser.parse_args()
 
     if args.fill_september:
         print("📥 9월 누락 데이터(2026-09-15, 2026-09-30) 연속 수집을 시작합니다...")
         run_rebalance_pipeline("2026-09-15", total_amount=args.amount, force=True)
-        run_rebalance_pipeline("2026-09-30", total_amount=args.amount, force=True, open_browser=args.open, push=args.push)
+        run_rebalance_pipeline(
+            "2026-09-30",
+            total_amount=args.amount,
+            force=True,
+            open_browser=args.open,
+            push=args.push,
+            sms=args.sms,
+        )
     else:
         target = args.date if args.date else datetime.now().strftime("%Y-%m-%d")
-        run_rebalance_pipeline(target, total_amount=args.amount, force=args.force, report_only=args.report_only, open_browser=args.open, push=args.push)
+        run_rebalance_pipeline(
+            target,
+            total_amount=args.amount,
+            force=args.force,
+            report_only=args.report_only,
+            open_browser=args.open,
+            push=args.push,
+            sms=args.sms,
+        )

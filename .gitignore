@@ -1,8 +1,13 @@
-# [중요 보안] 키움증권 API 개인 키 및 토큰 파일 절대 업로드 금지
+# [중요 보안] 키움증권/외부 API 개인 키 및 토큰 파일 절대 업로드 금지
 *_appkey.txt
 *_secretkey.txt
+*_apikey.txt
 *appkey*
 *secretkey*
+*apikey*
+*solarpi*
+*solapi*
+.env
 kiwoom_token.json
 kiwoom_token.rds
 *.rds
