@@ -95,6 +95,25 @@ def create_auth_header(api_key: str, api_secret: str) -> str:
 
 def get_active_sender_number(api_key: str, api_secret: str) -> str:
     """솔라피 계정에 등록된 활성 발신번호를 조회합니다."""
+    active_url = f"{SOLAPI_BASE_URL}/senderid/v1/numbers/active"
+    active_headers = {
+        "Authorization": create_auth_header(api_key, api_secret),
+        "Content-Type": "application/json; charset=utf-8",
+    }
+    active_resp = requests.get(active_url, headers=active_headers, timeout=10)
+    if active_resp.status_code == 200:
+        active_data = active_resp.json()
+        if isinstance(active_data, list) and len(active_data) > 0:
+            first = active_data[0]
+            if isinstance(first, str):
+                phone = re.sub(r"[^0-9]", "", first)
+                if phone:
+                    return phone
+            elif isinstance(first, dict) and first.get("phoneNumber"):
+                phone = re.sub(r"[^0-9]", "", str(first["phoneNumber"]))
+                if phone:
+                    return phone
+
     url = f"{SOLAPI_BASE_URL}/senderid/v1/numbers"
     headers = {
         "Authorization": create_auth_header(api_key, api_secret),
@@ -105,7 +124,7 @@ def get_active_sender_number(api_key: str, api_secret: str) -> str:
         raise RuntimeError(f"솔라피 발신번호 조회 실패 ({resp.status_code}): {resp.text}")
 
     data = resp.json()
-    items = data if isinstance(data, list) else data.get("list", [])
+    items = data if isinstance(data, list) else (data.get("senderIds") or data.get("list") or [])
     if not items:
         raise ValueError("솔라피에 등록된 발신번호가 없습니다. 콘솔에서 발신번호를 먼저 등록하세요.")
 

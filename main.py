@@ -1,8 +1,16 @@
 import argparse
+import calendar
 import csv
 import os
+import sys
 import webbrowser
 from datetime import date, datetime, timedelta
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 import auth
 import momentum
@@ -19,6 +27,19 @@ def read_csv_rows(filepath: str) -> list:
         return []
     with open(filepath, "r", encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def get_rebalance_business_days(year: int, month: int):
+    # 1) 15일 이하 가장 마지막 평일(월~금)
+    mid_dt = date(year, month, 15)
+    while mid_dt.weekday() >= 5:
+        mid_dt -= timedelta(days=1)
+    # 2) 말일 이하 가장 마지막 평일(월~금)
+    last_day = calendar.monthrange(year, month)[1]
+    end_dt = date(year, month, last_day)
+    while end_dt.weekday() >= 5:
+        end_dt -= timedelta(days=1)
+    return mid_dt, end_dt
 
 
 def is_rebalance_day(target_date: date) -> bool:
@@ -70,6 +91,7 @@ def run_rebalance_pipeline(
     target_date_str: str,
     total_amount: int = 100_000_000,
     force: bool = False,
+    auto: bool = False,
     report_only: bool = False,
     open_browser: bool = False,
     push: bool = False,
@@ -80,7 +102,12 @@ def run_rebalance_pipeline(
     """
     target_dt = datetime.strptime(target_date_str, "%Y-%m-%d").date()
 
-    if not force and not is_rebalance_day(target_dt):
+    if auto and not force:
+        mid_biz, end_biz = get_rebalance_business_days(target_dt.year, target_dt.month)
+        if target_dt not in (mid_biz, end_biz):
+            print(f"ℹ️ {target_date_str}은 이번 달 리밸런싱 기준 영업일({mid_biz}, {end_biz})이 아니므로 건너뜁니다.")
+            return
+    elif not force and not is_rebalance_day(target_dt):
         print(f"ℹ️ {target_date_str}은 15일이나 말일이 아닙니다. (강제 실행하려면 --force 사용)")
         return
 
@@ -168,14 +195,14 @@ def push_to_github(target_date_str: str):
 
     print("\n🚀 GitHub(inarus10/invest) 최신 리포트 자동 업로드 중...")
     try:
-        subprocess.run([git_bin, "add", "."], check=True, capture_output=True)
+        subprocess.run([git_bin, "add", "."], check=True, capture_output=True, encoding="utf-8", errors="replace")
         commit_msg = f"Update rebalancing report: {target_date_str}"
-        subprocess.run([git_bin, "commit", "-m", commit_msg], capture_output=True)
-        res = subprocess.run([git_bin, "push", "origin", "main"], capture_output=True, text=True)
+        subprocess.run([git_bin, "commit", "-m", commit_msg], capture_output=True, encoding="utf-8", errors="replace")
+        res = subprocess.run([git_bin, "push", "origin", "main"], capture_output=True, encoding="utf-8", errors="replace")
         if res.returncode == 0:
             print("✅ GitHub(inarus10/invest) 푸시 완료! (https://inarus10.github.io/invest/)")
         else:
-            print(f"ℹ️ GitHub 푸시 상태: {res.stderr.strip()}")
+            print(f"ℹ️ GitHub 푸시 상태: {(res.stderr or '').strip()}")
     except Exception as e:
         print(f"⚠️ GitHub 푸시 중 오류: {e}")
 
@@ -185,6 +212,7 @@ if __name__ == "__main__":
     parser.add_argument("--date", type=str, help="분석 기준일 (YYYY-MM-DD), 미입력시 오늘 날짜")
     parser.add_argument("--amount", type=int, default=100_000_000, help="총 투자금액 (원, 기본 1억)")
     parser.add_argument("--force", action="store_true", help="15일/말일이 아니어도 강제 실행")
+    parser.add_argument("--auto", action="store_true", help="주말을 보정한 월 2회(15일·말일 직전 영업일)에만 자동 실행")
     parser.add_argument("--fill-september", action="store_true", help="9월 15일 및 9월 30일 데이터 연속 수집")
     parser.add_argument("--report-only", action="store_true", help="API 호출 없이 로컬 DB 기반으로 리포트만 재생성")
     parser.add_argument("--open", action="store_true", help="완료 후 기본 웹브라우저로 리포트 자동 열기")
@@ -210,6 +238,7 @@ if __name__ == "__main__":
             target,
             total_amount=args.amount,
             force=args.force,
+            auto=args.auto,
             report_only=args.report_only,
             open_browser=args.open,
             push=args.push,
