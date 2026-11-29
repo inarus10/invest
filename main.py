@@ -1,10 +1,13 @@
 import argparse
+import base64
 import calendar
 import csv
 import os
 import sys
 import webbrowser
 from datetime import date, datetime, timedelta
+
+import requests
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -195,6 +198,116 @@ def run_rebalance_pipeline(
     return report_file
 
 
+def push_via_github_api(target_date_str: str, repo: str = "inarus10/invest") -> bool:
+    import subprocess
+
+    gh_bin = os.path.expandvars(
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\GitHub.cli_Microsoft.Winget.Source_8wekyb3d8bbwe\bin\gh.exe"
+    )
+    if not os.path.exists(gh_bin):
+        gh_bin = "gh"
+
+    token_res = subprocess.run(
+        [gh_bin, "auth", "token"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    )
+    gh_token = token_res.stdout.strip()
+    if not gh_token:
+        raise RuntimeError("GitHub CLI(gh) 인증 토큰을 가져올 수 없습니다.")
+
+    headers = {
+        "Authorization": f"Bearer {gh_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+    ref_resp = requests.get(
+        f"https://api.github.com/repos/{repo}/git/ref/heads/main",
+        headers=headers,
+        timeout=15,
+    )
+    ref_resp.raise_for_status()
+    latest_commit_sha = ref_resp.json()["object"]["sha"]
+
+    commit_resp = requests.get(
+        f"https://api.github.com/repos/{repo}/git/commits/{latest_commit_sha}",
+        headers=headers,
+        timeout=15,
+    )
+    commit_resp.raise_for_status()
+    base_tree_sha = commit_resp.json()["tree"]["sha"]
+
+    report_name = f"report_{target_date_str.replace('-', '')}.html"
+    safe_files = [
+        report_name,
+        "index.html",
+        "accum_final_df.csv",
+        "input_df.csv",
+        ".gitignore",
+        "main.py",
+        "momentum.py",
+        "report_generator.py",
+        "telegram_notifier.py",
+        "sms_notifier.py",
+        "run_rebalance.bat",
+    ]
+
+    tree_items = []
+    for fname in safe_files:
+        if not os.path.exists(fname):
+            continue
+        with open(fname, "rb") as f:
+            raw = f.read()
+        blob_resp = requests.post(
+            f"https://api.github.com/repos/{repo}/git/blobs",
+            headers=headers,
+            json={"content": base64.b64encode(raw).decode("ascii"), "encoding": "base64"},
+            timeout=15,
+        )
+        blob_resp.raise_for_status()
+        blob_sha = blob_resp.json()["sha"]
+        tree_items.append({"path": fname, "mode": "100644", "type": "blob", "sha": blob_sha})
+
+    tree_resp = requests.post(
+        f"https://api.github.com/repos/{repo}/git/trees",
+        headers=headers,
+        json={"base_tree": base_tree_sha, "tree": tree_items},
+        timeout=15,
+    )
+    tree_resp.raise_for_status()
+    new_tree_sha = tree_resp.json()["sha"]
+
+    if new_tree_sha == base_tree_sha:
+        print("✅ GitHub(inarus10/invest) 이미 최신 상태입니다. (https://inarus10.github.io/invest/)")
+        return True
+
+    new_commit_resp = requests.post(
+        f"https://api.github.com/repos/{repo}/git/commits",
+        headers=headers,
+        json={
+            "message": f"Update rebalancing report: {target_date_str}",
+            "tree": new_tree_sha,
+            "parents": [latest_commit_sha],
+        },
+        timeout=15,
+    )
+    new_commit_resp.raise_for_status()
+    new_commit_sha = new_commit_resp.json()["sha"]
+
+    patch_resp = requests.patch(
+        f"https://api.github.com/repos/{repo}/git/refs/heads/main",
+        headers=headers,
+        json={"sha": new_commit_sha},
+        timeout=15,
+    )
+    patch_resp.raise_for_status()
+    print("✅ GitHub(inarus10/invest) API 푸시 완료! (https://inarus10.github.io/invest/)")
+    return True
+
+
 def push_to_github(target_date_str: str):
     import subprocess
 
@@ -212,10 +325,16 @@ def push_to_github(target_date_str: str):
         res = subprocess.run([git_bin, "push", "origin", "main"], capture_output=True, encoding="utf-8", errors="replace")
         if res.returncode == 0:
             print("✅ GitHub(inarus10/invest) 푸시 완료! (https://inarus10.github.io/invest/)")
-        else:
-            print(f"ℹ️ GitHub 푸시 상태: {(res.stderr or '').strip()}")
+            return
+        print(f"ℹ️ git push 실패로 GitHub API 업로드를 시도합니다: {(res.stderr or '').strip()}")
     except Exception as e:
-        print(f"⚠️ GitHub 푸시 중 오류: {e}")
+        print(f"ℹ️ git 실행 실패로 GitHub API 업로드를 시도합니다: {e}")
+
+    try:
+        push_via_github_api(target_date_str)
+    except Exception as e:
+        print(f"⚠️ GitHub API 푸시 중 오류: {e}")
+        raise
 
 
 if __name__ == "__main__":
