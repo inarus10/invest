@@ -7,6 +7,7 @@
 *apikey*
 *solarpi*
 *solapi*
+*telegram*
 .env
 kiwoom_token.json
 kiwoom_token.rds

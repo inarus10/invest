@@ -16,6 +16,7 @@ import auth
 import momentum
 import report_generator
 import sms_notifier
+import telegram_notifier
 
 ACCUM_FILE = "accum_final_df.csv"
 INPUT_FILE = "input_df.csv"
@@ -96,6 +97,7 @@ def run_rebalance_pipeline(
     open_browser: bool = False,
     push: bool = False,
     sms: bool = False,
+    telegram: bool = False,
 ):
     """
     지정된 날짜 기준 키움 API 주가 수집 -> M-score 계산 -> 누적 DB 갱신 -> 리포트 생성
@@ -176,6 +178,15 @@ def run_rebalance_pipeline(
             print(f"⚠️ 문자 발송 중 오류: {e}")
             raise
 
+    # 9. 텔레그램(Telegram) 리포트 알림 발송 (옵션)
+    if telegram:
+        print("\n🤖 텔레그램 리포트 알림 발송 중...")
+        try:
+            telegram_notifier.send_rebalance_report_telegram(target_date_str, rec_rows)
+        except Exception as e:
+            print(f"⚠️ 텔레그램 발송 중 오류: {e}")
+            raise
+
     if open_browser and os.path.exists(report_file):
         try:
             webbrowser.open(f"file:///{os.path.abspath(report_file)}")
@@ -218,6 +229,7 @@ if __name__ == "__main__":
     parser.add_argument("--open", action="store_true", help="완료 후 기본 웹브라우저로 리포트 자동 열기")
     parser.add_argument("--push", action="store_true", help="생성 후 GitHub에 자동 커밋 & 푸시")
     parser.add_argument("--sms", action="store_true", help="완료 후 솔라피(Solapi)로 리포트 요약 및 링크 문자 발송")
+    parser.add_argument("--telegram", action="store_true", help="완료 후 텔레그램 봇으로 리포트 요약 및 링크 발송")
 
     args = parser.parse_args()
 
@@ -231,6 +243,7 @@ if __name__ == "__main__":
             open_browser=args.open,
             push=args.push,
             sms=args.sms,
+            telegram=args.telegram,
         )
     else:
         target = args.date if args.date else datetime.now().strftime("%Y-%m-%d")
@@ -243,4 +256,5 @@ if __name__ == "__main__":
             open_browser=args.open,
             push=args.push,
             sms=args.sms,
+            telegram=args.telegram,
         )

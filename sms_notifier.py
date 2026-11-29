@@ -1,8 +1,11 @@
+import argparse
 import hashlib
 import hmac
 import os
 import re
 import secrets
+import sys
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -195,10 +198,30 @@ def send_sms(
         raise RuntimeError(f"솔라피 문자 접수 실패: {res_json}")
 
     msg_type = group_info.get("type", "SMS")
+    group_id = res_json.get("groupId") or group_info.get("groupId") or group_info.get("_id")
     print(
         f"✅ 솔라피 {msg_type} 발송 접수 완료! "
-        f"(수신: {_mask_phone(resolved_to)}, groupId: {res_json.get('groupId')}, statusCode: {res_json.get('statusCode')})"
+        f"(수신: {_mask_phone(resolved_to)}, groupId: {group_id})"
     )
+
+    if group_id:
+        time.sleep(3)
+        list_url = f"{SOLAPI_BASE_URL}/messages/v4/list?groupId={group_id}"
+        list_headers = {
+            "Authorization": create_auth_header(api_key, api_secret),
+            "Content-Type": "application/json; charset=utf-8",
+        }
+        list_resp = requests.get(list_url, headers=list_headers, timeout=10)
+        if list_resp.status_code == 200:
+            msg_map = list_resp.json().get("messageList", {})
+            for msg in msg_map.values():
+                sc = str(msg.get("statusCode", ""))
+                if sc == "4000":
+                    print("✅ 휴대폰 전달 완료 확인! (statusCode: 4000)")
+                elif sc and (sc.startswith("1") or (sc.startswith("3") and sc != "3000")):
+                    reason = msg.get("reason") or msg.get("statusMessage") or "알 수 없는 오류"
+                    raise RuntimeError(f"통신사 전송 실패 (코드 {sc}): {reason}")
+
     return res_json
 
 
@@ -220,3 +243,17 @@ def send_rebalance_report_sms(
     lines.extend(["", "▶ 대시보드 리포트:", report_url])
     body = "\n".join(lines)
     return send_sms(body, subject=f"[리밸런싱] {target_date_str} 리포트")
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+    parser = argparse.ArgumentParser(description="솔라피(Solapi) 문자 발송 테스트")
+    parser.add_argument("--to", type=str, help="수신 전화번호 (미입력 시 등록된 발신번호로 발송)")
+    parser.add_argument("--text", type=str, default="테스트 완료됨", help="전송할 메시지 본문")
+    args = parser.parse_args()
+
+    send_sms(text=args.text, to_number=args.to)
