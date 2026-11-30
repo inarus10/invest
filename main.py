@@ -198,8 +198,50 @@ def run_rebalance_pipeline(
     return report_file
 
 
-def push_via_github_api(target_date_str: str, repo: str = "inarus10/invest") -> bool:
+def _save_github_token_to_shared_env(token: str) -> None:
+    """GitHub 인증 토큰을 상위 공용 .env 파일에 저장합니다."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    env_path = os.path.join(os.path.dirname(base_dir), ".env")
+    try:
+        lines = []
+        if os.path.exists(env_path):
+            with open(env_path, "r", encoding="utf-8") as f:
+                lines = f.read().splitlines()
+
+        updated_lines = []
+        found = False
+        for line in lines:
+            if line.strip().startswith("GITHUB_TOKEN="):
+                updated_lines.append(f"GITHUB_TOKEN={token}")
+                found = True
+            else:
+                updated_lines.append(line)
+
+        if not found:
+            updated_lines.append(f"GITHUB_TOKEN={token}")
+
+        with open(env_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(updated_lines) + "\n")
+    except OSError:
+        pass
+
+
+def load_github_token() -> str:
+    """환경변수, 로컬/공용 .env, GitHub CLI 순으로 GitHub 토큰을 조회합니다."""
     import subprocess
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    shared_env = auth._parse_env_file(os.path.join(os.path.dirname(base_dir), ".env"))
+    local_env = auth._parse_env_file(os.path.join(base_dir, ".env"))
+
+    gh_token = (
+        os.environ.get("GITHUB_TOKEN")
+        or local_env.get("GITHUB_TOKEN")
+        or shared_env.get("GITHUB_TOKEN")
+        or ""
+    ).strip()
+    if gh_token:
+        return gh_token
 
     gh_bin = os.path.expandvars(
         r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\GitHub.cli_Microsoft.Winget.Source_8wekyb3d8bbwe\bin\gh.exe"
@@ -217,6 +259,13 @@ def push_via_github_api(target_date_str: str, repo: str = "inarus10/invest") -> 
     gh_token = token_res.stdout.strip()
     if not gh_token:
         raise RuntimeError("GitHub CLI(gh) 인증 토큰을 가져올 수 없습니다.")
+
+    _save_github_token_to_shared_env(gh_token)
+    return gh_token
+
+
+def push_via_github_api(target_date_str: str, repo: str = "inarus10/invest") -> bool:
+    gh_token = load_github_token()
 
     headers = {
         "Authorization": f"Bearer {gh_token}",
@@ -247,6 +296,7 @@ def push_via_github_api(target_date_str: str, repo: str = "inarus10/invest") -> 
         "accum_final_df.csv",
         "input_df.csv",
         ".gitignore",
+        "auth.py",
         "main.py",
         "momentum.py",
         "report_generator.py",
@@ -319,13 +369,20 @@ def push_to_github(target_date_str: str):
 
     print("\n🚀 GitHub(inarus10/invest) 최신 리포트 자동 업로드 중...")
     try:
+        load_github_token()
+    except Exception:
+        pass
+
+    try:
         subprocess.run([git_bin, "add", "."], check=True, capture_output=True, encoding="utf-8", errors="replace")
         commit_msg = f"Update rebalancing report: {target_date_str}"
-        subprocess.run([git_bin, "commit", "-m", commit_msg], capture_output=True, encoding="utf-8", errors="replace")
+        commit_res = subprocess.run([git_bin, "commit", "-m", commit_msg], capture_output=True, encoding="utf-8", errors="replace")
         res = subprocess.run([git_bin, "push", "origin", "main"], capture_output=True, encoding="utf-8", errors="replace")
         if res.returncode == 0:
             print("✅ GitHub(inarus10/invest) 푸시 완료! (https://inarus10.github.io/invest/)")
             return
+        if commit_res.returncode == 0:
+            subprocess.run([git_bin, "reset", "--mixed", "HEAD~1"], capture_output=True, encoding="utf-8", errors="replace")
         print(f"ℹ️ git push 실패로 GitHub API 업로드를 시도합니다: {(res.stderr or '').strip()}")
     except Exception as e:
         print(f"ℹ️ git 실행 실패로 GitHub API 업로드를 시도합니다: {e}")

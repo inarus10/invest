@@ -61,15 +61,36 @@ def _parse_solapi_text_file(file_path: str) -> Dict[str, str]:
 
 
 def load_solapi_config() -> Dict[str, str]:
-    """환경변수, .env 파일, solarpi API.txt 순으로 솔라피 인증 정보를 로드합니다."""
+    """환경변수, 하위 폴더 .env, 공통 상위 폴더(.env), solarpi API.txt 순으로 솔라피 인증 정보를 로드합니다."""
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    env_vals = _parse_env_file(os.path.join(base_dir, ".env"))
+    shared_vals = _parse_env_file(os.path.join(os.path.dirname(base_dir), ".env"))
+    local_vals = _parse_env_file(os.path.join(base_dir, ".env"))
     txt_vals = _parse_solapi_text_file(os.path.join(base_dir, SOLAPI_KEY_FILE))
 
-    api_key = os.environ.get("SOLAPI_API_KEY") or env_vals.get("SOLAPI_API_KEY") or txt_vals.get("api_key", "")
-    api_secret = os.environ.get("SOLAPI_API_SECRET") or env_vals.get("SOLAPI_API_SECRET") or txt_vals.get("api_secret", "")
-    sender = os.environ.get("SOLAPI_SENDER") or env_vals.get("SOLAPI_SENDER") or txt_vals.get("sender", "")
-    receiver = os.environ.get("SOLAPI_RECEIVER") or env_vals.get("SOLAPI_RECEIVER") or txt_vals.get("receiver", "")
+    api_key = (
+        os.environ.get("SOLAPI_API_KEY")
+        or local_vals.get("SOLAPI_API_KEY")
+        or shared_vals.get("SOLAPI_API_KEY")
+        or txt_vals.get("api_key", "")
+    )
+    api_secret = (
+        os.environ.get("SOLAPI_API_SECRET")
+        or local_vals.get("SOLAPI_API_SECRET")
+        or shared_vals.get("SOLAPI_API_SECRET")
+        or txt_vals.get("api_secret", "")
+    )
+    sender = (
+        os.environ.get("SOLAPI_SENDER")
+        or local_vals.get("SOLAPI_SENDER")
+        or shared_vals.get("SOLAPI_SENDER")
+        or txt_vals.get("sender", "")
+    )
+    receiver = (
+        os.environ.get("SOLAPI_RECEIVER")
+        or local_vals.get("SOLAPI_RECEIVER")
+        or shared_vals.get("SOLAPI_RECEIVER")
+        or txt_vals.get("receiver", "")
+    )
 
     if not api_key or not api_secret:
         raise FileNotFoundError(

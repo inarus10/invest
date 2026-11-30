@@ -8,13 +8,48 @@ TOKEN_CACHE_FILE = "kiwoom_token.json"
 APPKEY_FILE = "52193434_appkey.txt"
 SECRETKEY_FILE = "52193434_secretkey.txt"
 
+def _parse_env_file(env_path: str) -> dict:
+    values = {}
+    if not os.path.exists(env_path):
+        return values
+    with open(env_path, "r", encoding="utf-8") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            values[key.strip()] = val.strip().strip('"').strip("'")
+    return values
+
+
 def load_credentials():
     base_dir = os.path.dirname(os.path.abspath(__file__))
+    shared_env = _parse_env_file(os.path.join(os.path.dirname(base_dir), ".env"))
+    local_env = _parse_env_file(os.path.join(base_dir, ".env"))
+
+    appkey = (
+        os.environ.get("KIWOOM_APP_KEY")
+        or local_env.get("KIWOOM_APP_KEY")
+        or shared_env.get("KIWOOM_APP_KEY")
+        or ""
+    ).strip()
+    secretkey = (
+        os.environ.get("KIWOOM_SECRET_KEY")
+        or local_env.get("KIWOOM_SECRET_KEY")
+        or shared_env.get("KIWOOM_SECRET_KEY")
+        or ""
+    ).strip()
+
+    if appkey and secretkey:
+        return appkey, secretkey
+
     appkey_path = os.path.join(base_dir, APPKEY_FILE)
     secretkey_path = os.path.join(base_dir, SECRETKEY_FILE)
 
     if not os.path.exists(appkey_path) or not os.path.exists(secretkey_path):
-        raise FileNotFoundError("키움 API 키 파일(appkey/secretkey)을 찾을 수 없습니다.")
+        raise FileNotFoundError(
+            "키움 API 키(KIWOOM_APP_KEY / KIWOOM_SECRET_KEY)를 .env 또는 키 파일에서 찾을 수 없습니다."
+        )
 
     with open(appkey_path, "r", encoding="utf-8") as f:
         appkey = f.read().strip()
