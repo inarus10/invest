@@ -4,7 +4,7 @@
   "next_order_date": "2027-01-04",
   "next_order_time_kst": "10:30",
   "is_new_year_opening": true,
-  "updated_at_kst": "2026-12-31T00:40:59+09:00",
+  "updated_at_kst": "2027-01-01T11:20:03+09:00",
   "price_note": "signal_close_krw 값은 signal_date(전일) 종가입니다. 실전 매수·매도 수량 계산 시에는 계좌 스크린샷의 실시간 현재가 또는 네이버 증권 현재가를 사용하세요.",
   "cash_buffer_ratio": 0.003,
   "dashboard_url": "https://inarus10.github.io/invest/",
