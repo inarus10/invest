@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>모멘텀 리밸런싱 대시보드 (2026-12-30)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-page: #f1f5f9;
+            --bg-card: #ffffff;
+            --text-main: #0f172a;
+            --text-sub: #64748b;
+            --border: #e2e8f0;
+            --accent: #0f172a;
+            --up-red: #dc2626;
+            --up-bg: #fef2f2;
+            --down-blue: #2563eb;
+            --down-bg: #eff6ff;
+            --green-ok: #059669;
+            --green-bg: #ecfdf5;
+            --amber-warn: #d97706;
+            --amber-bg: #fffbeb;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+        body { background-color: var(--bg-page); color: var(--text-main); padding: 20px 14px 48px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+        .container { max-width: 980px; margin: 0 auto; }
+
+        header {
+            background: #0f172a;
+            color: #ffffff;
+            padding: 22px 24px;
+            border-radius: 16px;
+            margin-bottom: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+        }
+        h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+        .header-meta { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+        .date-pill {
+            background: rgba(255,255,255,0.14);
+            color: #f8fafc;
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .briefing-box {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-left: 4px solid #0f172a;
+            padding: 16px 18px;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        .briefing-title { font-weight: 800; font-size: 14.5px; margin-bottom: 6px; color: var(--text-main); }
+        .briefing-text { font-size: 13.5px; color: #334155; line-height: 1.6; }
+
+        .control-panel {
+            background: var(--bg-card);
+            padding: 16px 20px;
+            border-radius: 14px;
+            margin-bottom: 16px;
+            border: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 14px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        .control-group { display: flex; flex-direction: column; gap: 4px; }
+        .control-label { font-size: 11.5px; color: var(--text-sub); font-weight: 700; letter-spacing: 0.3px; }
+        .input-wrapper { display: flex; align-items: center; gap: 6px; }
+        .input-amount {
+            background: #f8fafc;
+            border: 1.5px solid #cbd5e1;
+            color: var(--text-main);
+            font-size: 19px;
+            font-weight: 800;
+            padding: 7px 12px;
+            border-radius: 8px;
+            width: 195px;
+            outline: none;
+            text-align: right;
+        }
+        .input-amount:focus { border-color: var(--text-main); background: #ffffff; }
+        .unit-text { font-size: 15px; font-weight: 700; }
+
+        .btn {
+            background: #ffffff;
+            color: var(--text-main);
+            border: 1.5px solid #cbd5e1;
+            padding: 8px 13px;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        .btn:hover { background: #f1f5f9; }
+        .btn-primary { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+        .btn-primary:hover { background: #1e293b; }
+        .btn-green { background: var(--green-ok); color: #ffffff; border-color: var(--green-ok); }
+        .btn-green:hover { opacity: 0.92; }
+
+        .card {
+            background: var(--bg-card);
+            border-radius: 14px;
+            padding: 20px;
+            border: 1px solid var(--border);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+            margin-bottom: 16px;
+        }
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+        .card-title { font-size: 17px; font-weight: 800; letter-spacing: -0.3px; }
+        .card-sub { font-size: 12.5px; color: var(--text-sub); margin-top: 2px; }
+
+        .weight-sum-badge { font-size: 12.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; }
+        .weight-ok { background: var(--green-bg); color: var(--green-ok); border: 1px solid #a7f3d0; }
+        .weight-warn { background: var(--up-bg); color: var(--up-red); border: 1px solid #fecaca; }
+
+        /* 데스크톱 테이블 & 모바일 카드 전환 */
+        .desktop-only { display: block; }
+        .mobile-only { display: none; }
+
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13.5px; }
+        th { background: #f8fafc; color: #334155; font-weight: 700; padding: 10px 8px; border-bottom: 2px solid var(--border); white-space: nowrap; }
+        td { padding: 11px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+        tr:hover { background: #f8fafc; }
+
+        .weight-input {
+            width: 54px;
+            padding: 5px 4px;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 6px;
+            text-align: center;
+            font-weight: 800;
+            font-size: 14px;
+            color: var(--text-main);
+        }
+
+        .delta-up { color: var(--up-red); font-weight: 700; }
+        .delta-down { color: var(--down-blue); font-weight: 700; }
+        .delta-neutral { color: var(--text-sub); }
+
+        .badge {
+            font-size: 11.5px;
+            font-weight: 700;
+            padding: 3px 7px;
+            border-radius: 6px;
+            display: inline-block;
+        }
+        .badge-def { background: #e0f2fe; color: #0369a1; }
+        .badge-atk { background: #fef2f2; color: #b91c1c; }
+        .badge-sell { background: var(--down-bg); color: var(--down-blue); border: 1px solid #bfdbfe; }
+        .badge-buy { background: var(--up-bg); color: var(--up-red); border: 1px solid #fecaca; }
+
+        /* 모바일 포트폴리오 카드 */
+        .p-card-list { display: flex; flex-direction: column; gap: 10px; }
+        .p-card {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+            background: #f8fafc;
+        }
+        .p-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+        .p-card-name { font-size: 15.5px; font-weight: 800; color: var(--text-main); }
+        .p-card-code { font-size: 12px; color: var(--text-sub); font-family: monospace; }
+        .p-card-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            background: #ffffff;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            margin-top: 8px;
+        }
+        .p-stat-label { font-size: 11px; color: var(--text-sub); }
+        .p-stat-val { font-size: 14px; font-weight: 800; margin-top: 2px; }
+
+        /* 필터 칩 그룹 */
+        .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+        .chip {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            color: #475569;
+            padding: 6px 11px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .chip.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+
+        /* 미래에셋 연금 주문표 스타일 */
+        .pension-controls {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 10px;
+            background: #f8fafc;
+            padding: 14px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            margin-bottom: 14px;
+        }
+        .small-input, .small-select {
+            width: 100%;
+            padding: 7px 10px;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 13.5px;
+            font-weight: 700;
+            background: #ffffff;
+        }
+        .holding-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+        .holding-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #ffffff;
+            flex-wrap: wrap;
+        }
+        .order-box {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-top: 12px;
+        }
+        .order-col {
+            border-radius: 10px;
+            padding: 14px;
+            border: 1px solid var(--border);
+        }
+        .order-col-sell { background: #f8fafc; border-top: 3px solid var(--down-blue); }
+        .order-col-buy { background: #f8fafc; border-top: 3px solid var(--up-red); }
+        .order-line {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px dashed #cbd5e1;
+            font-size: 13.5px;
+            gap: 8px;
+        }
+        .order-line:last-child { border-bottom: none; }
+
+        /* 가로 스크롤 랭킹 테이블 (첫 열 고정) */
+        .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; }
+        .rank-table th, .rank-table td { padding: 9px 8px; font-size: 12.5px; white-space: nowrap; }
+        .sticky-col { position: sticky; left: 0; background: #ffffff; z-index: 2; box-shadow: 2px 0 4px rgba(0,0,0,0.03); }
+        th.sticky-col { background: #f8fafc; z-index: 3; }
+
+        @media (max-width: 768px) {
+            body { padding: 12px 10px 40px; }
+            header { padding: 18px 16px; }
+            h1 { font-size: 19px; }
+            .card { padding: 15px; }
+            .desktop-only { display: none; }
+            .mobile-only { display: block; }
+            .order-box { grid-template-columns: 1fr; }
+            .input-amount { width: 155px; font-size: 17px; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>📊 모멘텀 리밸런싱 대시보드</h1>
+            <div class="header-meta">1M·3M·6M·12M 가중 모멘텀 자산배분 & 미래에셋 연금 주문표</div>
+        </div>
+        <span class="date-pill">기준일 2026-12-30</span>
+    </header>
+
+    <div class="briefing-box">
+        <div class="briefing-title">💡 이번 회차 포트폴리오 진단</div>
+        <div class="briefing-text">기준일(<strong>2026-12-30</strong>) 전체 15개 관심자산 중 모멘텀 1위는 <strong>KIWOOM 국고채10년</strong>(M-Score: +13.5)입니다. 수비자산 1위로는 <strong>KIWOOM 국고채10년</strong>(M-Score: +13.5)이 선정되어 안전마진 30%를 담당합니다. 나머지 70%는 전체 자산군 중 추세 강도가 가장 높은 상위 종목에 30%·20%·20% 순으로 분산 배정했습니다.</div>
+    </div>
+
+    <div class="control-panel">
+        <div class="control-group">
+            <span class="control-label">총 투자 금액 (실시간 수량 재계산)</span>
+            <div class="input-wrapper">
+                <input type="text" id="totalAmountInput" class="input-amount" inputmode="numeric" value="100,000,000" oninput="updatePortfolio()">
+                <span class="unit-text">원</span>
+            </div>
+        </div>
+        <div style="display:flex; align-items:center; gap: 10px; flex-wrap: wrap;">
+            <span id="weightSumBadge" class="weight-sum-badge weight-ok">비중 합계 100%</span>
+            <button class="btn" onclick="resetToDefaultWeights()">기본 비중 초기화</button>
+        </div>
+    </div>
+
+    <!-- 1. 추천 포트폴리오 (데스크톱 표 / 모바일 전용 카드 자동 전환) -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">🎯 추천 포트폴리오 배분</div>
+                <div class="card-sub">비중(%)을 조정하면 매수금액과 수량이 즉시 바뀝니다.</div>
+            </div>
+        </div>
+
+        <div class="desktop-only">
+            <table>
+                <thead>
+                    <tr>
+                        <th style="text-align:center;">구분</th>
+                        <th>배분 역할</th>
+                        <th>종목명 (코드)</th>
+                        <th style="text-align:right;">현재가</th>
+                        <th style="text-align:right;">M-Score</th>
+                        <th style="text-align:center;">전월대비</th>
+                        <th style="text-align:center;">비중(%)</th>
+                        <th style="text-align:right;">목표 금액</th>
+                        <th style="text-align:right;">목표 수량</th>
+                    </tr>
+                </thead>
+                <tbody id="portfolioTableBody"></tbody>
+            </table>
+        </div>
+
+        <div class="mobile-only">
+            <div id="portfolioMobileCards" class="p-card-list"></div>
+        </div>
+    </div>
+
+    <!-- 2. 미래에셋 연금계좌 매도/매수 차액 주문표 (브라우저 localStorage 저장) -->
+    <div class="card" id="orderSheetSection">
+        <div class="card-header">
+            <div>
+                <div class="card-title">🏦 미래에셋 연금계좌 매도·매수 주문표</div>
+                <div class="card-sub">내 보유 수량은 이 기기 브라우저에만 안전하게 저장됩니다(서버/GitHub 전송 없음).</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-green" onclick="adoptTargetAsHoldings()">✅ 체결 완료! 목표수량을 내 잔고로 기억</button>
+                <button class="btn btn-primary" onclick="copyOrderSheetText()">📋 주문표 복사</button>
+            </div>
+        </div>
+
+        <div class="pension-controls">
+            <div class="control-group">
+                <span class="control-label">계좌 유형</span>
+                <select id="accountTypeSelect" class="small-select" onchange="saveAndRenderOrderSheet()">
+                    <option value="PENSION">연금저축펀드 (위험자산 한도 없음)</option>
+                    <option value="IRP">퇴직연금 IRP (안전자산 ≥30% 자동체크)</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <span class="control-label">현재 보유 현금(예수금, 원)</span>
+                <input type="text" id="holdingCashInput" class="small-input" inputmode="numeric" value="0" oninput="onCashInput()">
+            </div>
+            <div class="control-group">
+                <span class="control-label">매수 여유율 (호가·수수료 버퍼 %)</span>
+                <input type="number" id="bufferPctInput" class="small-input" step="0.1" min="0" max="5" value="0.3" onchange="saveAndRenderOrderSheet()">
+            </div>
+        </div>
+
+        <div id="irpCheckBanner" style="display:none; margin-bottom:12px; padding:10px 14px; border-radius:8px; font-size:13px; font-weight:700;"></div>
+
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+            <select id="addStockSelect" class="small-select" style="max-width:260px;"></select>
+            <input type="number" id="addStockQty" class="small-input" style="width:100px;" placeholder="보유 주수" min="1">
+            <button class="btn" onclick="addHoldingItem()">+ 보유 종목 추가</button>
+            <button class="btn" onclick="syncTotalFromHoldings()">💰 내 잔고 평가액으로 총 투자금 맞추기</button>
+            <button class="btn" style="color:#dc2626;" onclick="clearAllHoldings()">초기화</button>
+        </div>
+
+        <div id="holdingItemsContainer" class="holding-list"></div>
+
+        <div class="order-box">
+            <div class="order-col order-col-sell">
+                <div style="font-weight:800; font-size:14.5px; color:var(--down-blue); margin-bottom:8px;">1️⃣ 먼저 매도 (현금 확보)</div>
+                <div id="sellOrdersList"></div>
+            </div>
+            <div class="order-col order-col-buy">
+                <div style="font-weight:800; font-size:14.5px; color:var(--up-red); margin-bottom:8px;">2️⃣ 체결 후 매수</div>
+                <div id="buyOrdersList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. 한눈에 보는 15개 자산 M-Score 수평 랭킹 차트 -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">📊 전체 관심자산 M-Score 한눈에 보기</div>
+                <div class="card-sub">0 기준선 오른쪽(+)은 상승 추세, 왼쪽(-)은 하락 추세입니다. (★ = 추천 편입 종목)</div>
+            </div>
+        </div>
+        <div style="height: 440px;">
+            <canvas id="rankBarChart"></canvas>
+        </div>
+    </div>
+
+    <!-- 4. 주요 종목 시계열 추이 차트 (그룹 필터 + 기간 필터) -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">📉 모멘텀 스코어 시계열 추이 <span style="font-size:12px; font-weight:normal; color:var(--text-sub);">(점선 = 수비자산)</span></div>
+                <div class="card-sub">핵심 종목만 선명하게 비교하거나 자산군별로 필터링하세요.</div>
+            </div>
+            <div class="chip-row" id="periodChips">
+                <button class="chip" onclick="setTrendPeriod('3M')">3개월</button>
+                <button class="chip active" onclick="setTrendPeriod('6M')">6개월</button>
+                <button class="chip" onclick="setTrendPeriod('1Y')">1년</button>
+                <button class="chip" onclick="setTrendPeriod('ALL')">전체</button>
+            </div>
+        </div>
+        <div class="chip-row" id="groupChips" style="margin-bottom: 12px;">
+            <button class="chip active" onclick="setTrendGroup('CORE')">★ 핵심 추천 + 대표지수</button>
+            <button class="chip" onclick="setTrendGroup('DEF')">🛡️ 수비자산만</button>
+            <button class="chip" onclick="setTrendGroup('ATK')">⚔️ 공격자산만</button>
+            <button class="chip" onclick="setTrendGroup('ALL')">전체 보기</button>
+        </div>
+        <div style="height: 380px;">
+            <canvas id="trendChart"></canvas>
+        </div>
+    </div>
+
+    <!-- 5. 전체 관심자산 상세 수익률 랭킹 표 -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">📈 전체 관심자산 상세 수익률 표</div>
+                <div class="card-sub">모바일에서는 표를 좌우로 밀어서 기간별 수익률을 확인할 수 있습니다.</div>
+            </div>
+        </div>
+        <div class="table-scroll">
+            <table class="rank-table">
+                <thead>
+                    <tr>
+                        <th style="text-align:center;">순위</th>
+                        <th class="sticky-col">종목명</th>
+                        <th style="text-align:center;">분류</th>
+                        <th>자산군</th>
+                        <th style="text-align:right;">종가</th>
+                        <th style="text-align:right;">1M</th>
+                        <th style="text-align:right;">3M</th>
+                        <th style="text-align:right;">6M</th>
+                        <th style="text-align:right;">1Y</th>
+                        <th style="text-align:right; background:#0f172a; color:#ffffff;">M-Score</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">1</td>
+                        <td class="sticky-col"><strong>KIWOOM 국고채10년</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">148070</span></td>
+                        <td style="text-align:center;"><span class="badge badge-def">수비</span></td>
+                        <td>한국국채</td>
+                        <td style="text-align:right;">109,265원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+1.31%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+6.53%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+5.12%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+1.81%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">+13.47</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">2</td>
+                        <td class="sticky-col"><strong>KIWOOM 물가채KIS</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">430500</span></td>
+                        <td style="text-align:center;"><span class="badge badge-def">수비</span></td>
+                        <td>물가연동채</td>
+                        <td style="text-align:right;">117,915원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+0.69%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+5.86%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+5.08%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+4.72%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">+11.65</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">3</td>
+                        <td class="sticky-col"><strong>KODEX iShares미국하이일드액티브</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">468380</span></td>
+                        <td style="text-align:center;"><span class="badge badge-def">수비</span></td>
+                        <td>미국회사채</td>
+                        <td style="text-align:right;">10,145원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+1.40%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-0.79%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-14.87%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-6.88%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-5.75</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">4</td>
+                        <td class="sticky-col"><strong>TIGER 미국달러단기채권액티브</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">329750</span></td>
+                        <td style="text-align:center;"><span class="badge badge-def">수비</span></td>
+                        <td>현금</td>
+                        <td style="text-align:right;">12,510원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+0.68%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-0.74%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-12.71%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-4.90%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-6.28</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">5</td>
+                        <td class="sticky-col"><strong>KODEX MSCI선진국</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">251350</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>미국외선진국</td>
+                        <td style="text-align:right;">36,145원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+1.47%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-4.69%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-14.52%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-0.34%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-7.62</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">6</td>
+                        <td class="sticky-col"><strong>KODEX 미국S&P500</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">379800</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>미국주식</td>
+                        <td style="text-align:right;">22,220원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+1.39%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-4.86%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-14.03%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+0.19%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-7.66</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">7</td>
+                        <td class="sticky-col"><strong>RISE 미국나스닥100</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">368590</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>미국대형주</td>
+                        <td style="text-align:right;">27,405원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+3.65%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-9.39%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-19.52%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+1.68%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-7.78</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">8</td>
+                        <td class="sticky-col"><strong>ACE 미국10년국채액티브</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">0085P0</span></td>
+                        <td style="text-align:center;"><span class="badge badge-def">수비</span></td>
+                        <td>미국장기채</td>
+                        <td style="text-align:right;">9,280원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+0.17%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+0.54%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-16.09%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-9.38%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-9.34</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">9</td>
+                        <td class="sticky-col"><strong>ACE 미국30년국채액티브</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">476760</span></td>
+                        <td style="text-align:center;"><span class="badge badge-def">수비</span></td>
+                        <td>미국장기채</td>
+                        <td style="text-align:right;">8,330원</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-1.16%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+0.77%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-20.06%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-12.77%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-15.93</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">10</td>
+                        <td class="sticky-col"><strong>KODEX 미국러셀2000(H)</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">280930</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>미국소형주</td>
+                        <td style="text-align:right;">14,990원</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-2.77%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-5.05%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-11.62%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+3.64%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-18.26</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">11</td>
+                        <td class="sticky-col"><strong>ACE 코스닥150</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">354500</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>한국주식</td>
+                        <td style="text-align:right;">12,765원</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+2.08%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-12.69%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-23.61%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-18.07%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-22.77</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">12</td>
+                        <td class="sticky-col"><strong>ACE KRX금현물</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">411060</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>금</td>
+                        <td style="text-align:right;">21,350원</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-1.93%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-16.50%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-22.09%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-26.39%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-39.93</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">13</td>
+                        <td class="sticky-col"><strong>KIWOOM 200TR</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">294400</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>한국주식</td>
+                        <td style="text-align:right;">105,915원</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-1.51%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-26.45%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-41.62%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+33.23%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-43.48</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">14</td>
+                        <td class="sticky-col"><strong>ACE 아시아TOP50</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">277540</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>아시아주식</td>
+                        <td style="text-align:right;">24,725원</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-3.58%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-21.36%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-32.04%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+7.82%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-46.17</td>
+                    </tr>
+                    
+                    <tr>
+                        <td style="text-align:center; font-weight:800;">15</td>
+                        <td class="sticky-col"><strong>KODEX 모멘텀주</strong> <span style="font-size:11px; color:#94a3b8; font-family:monospace;">275280</span></td>
+                        <td style="text-align:center;"><span class="badge badge-atk">공격</span></td>
+                        <td>한국주식</td>
+                        <td style="text-align:right;">30,615원</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-1.89%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-28.48%</td>
+                        <td style="text-align:right; color:#2563eb; font-weight:600;">-43.91%</td>
+                        <td style="text-align:right; color:#dc2626; font-weight:600;">+28.95%</td>
+                        <td style="text-align:right; font-weight:800; background:#f8fafc;">-48.87</td>
+                    </tr>
+                    
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    const rawPortfolio = [{"분류": "수비자산", "자산군": "한국국채", "명칭": "KIWOOM 국고채10년", "Code": "148070", "close": 109265, "M_score": 13.47, "delta_M": 2.93, "비중": 30, "금액": 30000000, "예상수량": 274, "배분구분": "수비자산 1위 (30%)"}, {"분류": "수비자산", "자산군": "물가연동채", "명칭": "KIWOOM 물가채KIS", "Code": "430500", "close": 117915, "M_score": 11.65, "delta_M": 0.06, "비중": 30, "금액": 30000000, "예상수량": 254, "배분구분": "상위 모멘텀 1위 (30%)"}, {"분류": "수비자산", "자산군": "미국회사채", "명칭": "KODEX iShares미국하이일드액티브", "Code": "468380", "close": 10145, "M_score": -5.75, "delta_M": 20.55, "비중": 20, "금액": 20000000, "예상수량": 1971, "배분구분": "상위 모멘텀 2위 (20%)"}, {"분류": "수비자산", "자산군": "현금", "명칭": "TIGER 미국달러단기채권액티브", "Code": "329750", "close": 12510, "M_score": -6.28, "delta_M": 11.72, "비중": 20, "금액": 20000000, "예상수량": 1598, "배분구분": "상위 모멘텀 3위 (20%)"}];
+    const allRanksData = [{"분류": "수비자산", "자산군": "한국국채", "유형": "ETF", "명칭": "KIWOOM 국고채10년", "Code": "148070", "close": 109265, "1M": 1.31, "3M": 6.53, "6M": 5.12, "1Y": 1.81, "M_score": 13.47, "Date": "2026-12-30"}, {"분류": "수비자산", "자산군": "물가연동채", "유형": "ETF", "명칭": "KIWOOM 물가채KIS", "Code": "430500", "close": 117915, "1M": 0.69, "3M": 5.86, "6M": 5.08, "1Y": 4.72, "M_score": 11.65, "Date": "2026-12-30"}, {"분류": "수비자산", "자산군": "미국회사채", "유형": "ETF", "명칭": "KODEX iShares미국하이일드액티브", "Code": "468380", "close": 10145, "1M": 1.4, "3M": -0.79, "6M": -14.87, "1Y": -6.88, "M_score": -5.75, "Date": "2026-12-30"}, {"분류": "수비자산", "자산군": "현금", "유형": "ETF", "명칭": "TIGER 미국달러단기채권액티브", "Code": "329750", "close": 12510, "1M": 0.68, "3M": -0.74, "6M": -12.71, "1Y": -4.9, "M_score": -6.28, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "미국외선진국", "유형": "ETF", "명칭": "KODEX MSCI선진국", "Code": "251350", "close": 36145, "1M": 1.47, "3M": -4.69, "6M": -14.52, "1Y": -0.34, "M_score": -7.62, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "미국주식", "유형": "ETF", "명칭": "KODEX 미국S&P500", "Code": "379800", "close": 22220, "1M": 1.39, "3M": -4.86, "6M": -14.03, "1Y": 0.19, "M_score": -7.66, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "미국대형주", "유형": "ETF", "명칭": "RISE 미국나스닥100", "Code": "368590", "close": 27405, "1M": 3.65, "3M": -9.39, "6M": -19.52, "1Y": 1.68, "M_score": -7.78, "Date": "2026-12-30"}, {"분류": "수비자산", "자산군": "미국장기채", "유형": "ETF", "명칭": "ACE 미국10년국채액티브", "Code": "0085P0", "close": 9280, "1M": 0.17, "3M": 0.54, "6M": -16.09, "1Y": -9.38, "M_score": -9.34, "Date": "2026-12-30"}, {"분류": "수비자산", "자산군": "미국장기채", "유형": "ETF", "명칭": "ACE 미국30년국채액티브", "Code": "476760", "close": 8330, "1M": -1.16, "3M": 0.77, "6M": -20.06, "1Y": -12.77, "M_score": -15.93, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "미국소형주", "유형": "ETF", "명칭": "KODEX 미국러셀2000(H)", "Code": "280930", "close": 14990, "1M": -2.77, "3M": -5.05, "6M": -11.62, "1Y": 3.64, "M_score": -18.26, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "한국주식", "유형": "ETF", "명칭": "ACE 코스닥150", "Code": "354500", "close": 12765, "1M": 2.08, "3M": -12.69, "6M": -23.61, "1Y": -18.07, "M_score": -22.77, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "금", "유형": "ETF", "명칭": "ACE KRX금현물", "Code": "411060", "close": 21350, "1M": -1.93, "3M": -16.5, "6M": -22.09, "1Y": -26.39, "M_score": -39.93, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "한국주식", "유형": "ETF", "명칭": "KIWOOM 200TR", "Code": "294400", "close": 105915, "1M": -1.51, "3M": -26.45, "6M": -41.62, "1Y": 33.23, "M_score": -43.48, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "아시아주식", "유형": "ETF", "명칭": "ACE 아시아TOP50", "Code": "277540", "close": 24725, "1M": -3.58, "3M": -21.36, "6M": -32.04, "1Y": 7.82, "M_score": -46.17, "Date": "2026-12-30"}, {"분류": "공격자산", "자산군": "한국주식", "유형": "ETF", "명칭": "KODEX 모멘텀주", "Code": "275280", "close": 30615, "1M": -1.89, "3M": -28.48, "6M": -43.91, "1Y": 28.95, "M_score": -48.87, "Date": "2026-12-30"}];
+    const fullTrendData = {"dates": ["19.07.31", "19.08.31", "19.09.30", "19.10.31", "19.11.30", "19.12.31", "20.01.31", "20.02.28", "20.03.31", "20.04.30", "20.05.31", "20.06.30", "20.07.31", "20.08.31", "20.09.30", "20.10.31", "20.11.30", "20.12.31", "21.01.31", "21.02.28", "21.03.31", "21.04.30", "21.05.31", "21.06.30", "21.07.31", "21.08.31", "21.09.30", "21.10.31", "21.11.30", "21.12.31", "22.01.31", "22.02.28", "22.03.31", "22.04.30", "22.05.31", "22.06.30", "22.07.31", "22.08.31", "22.09.30", "22.10.31", "22.11.30", "22.12.31", "23.01.31", "23.02.28", "23.03.31", "23.04.30", "23.05.31", "23.06.30", "23.07.31", "23.08.31", "23.09.30", "23.10.31", "23.11.30", "23.12.31", "24.01.31", "24.02.27", "24.03.31", "24.04.30", "24.05.31", "24.06.30", "24.07.31", "24.08.31", "24.10.31", "24.11.30", "24.12.31", "25.01.31", "25.02.28", "25.03.31", "25.04.30", "25.05.31", "25.06.30", "25.07.31", "25.08.31", "25.09.30", "25.10.31", "25.11.15", "25.11.30", "25.12.15", "25.12.31", "26.01.15", "26.01.31", "26.02.15", "26.02.28", "26.03.15", "26.04.01", "26.04.15", "26.04.30", "26.05.15", "26.05.30", "26.06.15", "26.06.30", "26.07.31", "26.08.04", "26.08.31", "26.09.15", "26.09.30", "26.10.15", "26.10.30", "26.11.15", "26.11.30", "26.12.15", "26.12.30"], "series": [{"name": "KIWOOM 국고채10년", "category": "수비자산", "isDefensive": true, "data": [14.67, 12.28, 1.16, -7.15, 3.19, -12.67, 2.55, 6.92, -4.47, 2.82, 5.07, 4.52, 6.93, -6.62, 3.03, -3.45, -4.47, -12.5, -6.01, -11.48, -6.76, -7.2, -6.21, -0.52, 6.22, 1.96, -10.42, -17.35, 6.67, -1.28, -10.67, -7.4, -15.8, -16.32, -11.35, -23.01, 11.69, -23.52, -19.64, -16.39, 10.75, -5.45, 16.02, -14.59, 18.73, 4.04, 0.7, -1.46, -3.9, -0.33, -5.87, -10.88, 18.56, 9.83, 3.27, 0.94, 2.91, -4.18, 2.73, 10.84, 13.92, 8.34, 3.37, 18.28, -18.68, 2.98, 3.64, 2.31, 14.19, -4.87, 2.79, 0.88, 1.76, -2.62, -4.51, -15.97, -12.64, -5.95, -19.93, -25.82, -16.89, -8.89, -4.96, -12.66, -18.47, -3.02, -6.32, -22.3, -11.38, -4.01, -3.37, -8.17, -5.49, -5.43, -13.83, -6.53, 9.5, 13.5, 9.43, 10.54, 20.23, 13.47]}, {"name": "KIWOOM 물가채KIS", "category": "수비자산", "isDefensive": true, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 2.78, 3.4, 5.49, 6.02, 1.21, 2.33, 15.94, 15.62, 6.44, 7.89, 7.21, 6.5, 6.34, 3.0, 7.61, 3.13, 3.25, 14.62, -8.26, 6.52, 5.5, 5.09, 12.84, -1.09, 2.47, 1.57, 1.71, -0.3, -4.02, -10.11, -5.62, -0.37, -6.93, -11.67, -9.0, -4.78, -2.29, -2.36, -5.41, 2.64, 0.04, -9.54, -1.7, 4.99, 0.04, -1.95, -0.81, -2.18, -4.56, -2.27, 8.98, 17.41, 11.7, 11.59, 16.58, 11.65]}, {"name": "KODEX iShares미국하이일드액티브", "category": "수비자산", "isDefensive": true, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 17.55, 14.9, 31.25, 10.89, 18.54, 4.63, -9.92, -14.76, -13.39, 4.69, 4.81, 9.51, 7.93, 14.89, 18.53, 13.39, -1.55, 9.54, 2.58, -4.76, -1.67, 6.12, 17.26, 3.0, 3.94, 7.53, 11.2, 9.51, 18.28, -31.75, -25.22, -25.13, -35.71, -37.51, -30.09, -21.48, -21.5, -26.3, -19.29, -5.75]}, {"name": "TIGER 미국달러단기채권액티브", "category": "수비자산", "isDefensive": true, "data": [null, null, null, null, null, null, null, null, null, null, null, null, -4.83, -6.15, -8.32, -18.4, -21.05, -18.53, 3.3, -1.57, 3.41, -10.04, -3.12, 3.45, 9.17, 8.07, 12.55, 0.12, 12.11, 4.83, 11.25, 1.74, 6.91, 21.95, 3.56, 29.28, 10.51, 27.78, 43.97, 21.5, -17.36, -25.22, -22.87, 25.13, -2.54, 20.47, 1.06, 6.52, -10.7, 15.89, 14.91, 8.96, -14.15, -10.36, 14.57, 1.96, 12.08, 15.73, 12.04, 10.94, 7.15, -7.48, 20.73, 14.28, 31.71, 7.31, 19.44, 13.95, -4.87, -12.34, -15.75, 8.03, 3.92, 10.05, 11.66, 19.83, 18.72, 13.61, 2.92, 8.24, 2.81, -1.2, 5.36, 17.86, 35.25, 3.35, 4.53, 16.54, 15.8, 10.62, 21.4, -23.91, -17.24, -21.13, -24.76, -20.92, -15.88, -15.32, -13.2, -18.0, -12.41, -6.28]}, {"name": "KODEX MSCI선진국", "category": "공격자산", "isDefensive": false, "data": [26.11, 9.08, 12.99, 8.94, 28.58, 24.76, 27.15, -25.17, -60.12, 20.18, 22.54, 5.83, 31.04, 40.33, 10.26, -27.04, 41.34, 21.96, 28.49, 27.04, 37.16, 44.89, 28.39, 29.66, 35.46, 40.15, 17.35, 29.49, 15.9, 33.93, -15.53, -6.21, 28.9, -9.09, -10.25, -35.09, 24.91, 0.45, -17.67, 23.18, -7.87, -28.22, 3.64, 14.59, 12.5, 31.97, 5.67, 33.04, 12.8, 20.6, -1.15, -16.78, 20.5, 32.92, 42.69, 37.66, 46.54, 24.56, 32.22, 31.47, 17.91, 11.4, 32.16, 32.99, 40.0, 29.59, 19.55, -9.97, -17.63, 7.71, 8.76, 30.54, 21.35, 30.77, 36.95, 33.9, 31.34, 31.62, 14.27, 29.74, 15.61, 6.86, 13.09, 10.08, 3.49, 29.39, 40.43, 40.89, 51.1, 37.92, 39.24, -11.92, -2.72, -6.9, -24.38, -14.44, -10.89, -12.82, -17.56, -29.93, -36.75, -7.62]}, {"name": "KODEX 미국S&P500", "category": "공격자산", "isDefensive": false, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -5.19, -11.74, -34.26, 27.96, 9.9, -8.33, 25.54, -12.07, -36.03, -5.63, 14.88, 10.35, 30.99, 13.79, 38.5, 19.8, 26.08, 0.14, -11.11, 22.34, 33.02, 50.87, 40.73, 53.37, 27.03, 35.35, 40.78, 21.19, 14.56, 44.19, 43.12, 52.05, 30.99, 11.48, -13.12, -25.85, 6.84, 9.63, 35.22, 22.62, 33.8, 39.59, 33.27, 35.07, 33.03, 12.42, 24.43, 8.77, -4.02, 3.09, 12.57, 1.69, 21.43, 46.61, 53.87, 55.22, 34.83, 39.42, -15.41, -3.13, -4.61, -24.56, -9.42, -5.49, -11.27, -20.3, -30.33, -39.34, -7.66]}, {"name": "RISE 미국나스닥100", "category": "공격자산", "isDefensive": false, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 50.02, 34.77, -40.52, -20.3, 32.18, -30.45, -32.61, -51.28, 33.74, 1.48, -16.91, -0.29, -28.41, -59.54, 2.53, 17.61, 41.49, 39.26, 59.7, 59.98, 41.03, 33.68, 5.03, -2.41, 37.24, 47.42, 60.23, 45.59, 51.66, 24.05, 41.17, 51.29, 8.6, 9.2, 45.49, 34.82, 66.33, 29.2, 6.14, -25.64, -24.41, 21.17, 18.89, 48.53, 23.82, 44.82, 60.16, 38.64, 33.83, 35.15, 10.41, 24.3, 11.63, -10.89, -4.36, 19.66, -0.63, 27.62, 72.61, 91.04, 92.2, 62.54, 61.72, -24.98, -8.91, -1.59, -26.78, 5.28, -2.03, -21.46, -34.04, -43.86, -44.28, -7.78]}, {"name": "ACE 미국10년국채액티브", "category": "수비자산", "isDefensive": true, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -14.29, -20.73, -19.17, -2.54, -9.34]}, {"name": "ACE 미국30년국채액티브", "category": "수비자산", "isDefensive": true, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 2.5, -4.86, -38.24, -20.03, -2.87, -7.23, 17.33, 15.27, 14.83, 21.9, 1.68, -4.54, 7.74, -6.95, -0.97, 12.14, 4.03, 15.04, -2.91, -8.69, -6.77, 6.48, 13.97, 26.79, -46.44, -41.1, -33.64, -43.35, -53.54, -32.03, -9.6, -22.82, -22.52, 1.49, -15.93]}, {"name": "KODEX 미국러셀2000(H)", "category": "공격자산", "isDefensive": false, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 26.02, -5.91, 14.72, -3.16, 49.64, 4.95, 12.28, 56.79, -22.48, 12.74, -39.34, -37.66, -39.07, 2.02, 20.06, 12.78, 39.64, 25.35, 23.98, -8.59, 8.75, 38.29, 4.94, 24.92, 26.82, 7.85, 11.28, -11.24, -25.47, 36.35, 47.56, 35.96, 47.57, 51.26, 45.06, 14.52, 15.93, 11.79, -10.29, -18.03, -23.07, 5.4, -0.99, -20.88, -33.57, -18.26]}, {"name": "ACE 코스닥150", "category": "공격자산", "isDefensive": false, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 72.85, null, 36.49, null, 28.17, 173.02, 113.23, 89.96, 76.6, 5.92, 50.88, 45.67, 17.5, -5.35, 3.47, -36.62, -142.41, -87.71, 19.21, -65.02, -24.03, -50.68, -65.98, -79.83, -25.53, -23.75, -22.77]}, {"name": "ACE KRX금현물", "category": "공격자산", "isDefensive": false, "data": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -2.43, 10.57, 3.29, 40.04, 30.08, 11.77, 0.18, -5.07, 15.24, 5.86, 24.64, 0.38, 16.17, 13.33, 10.39, 73.41, 45.5, 39.31, 18.29, 35.85, 24.85, 84.75, 8.02, 55.62, 42.72, 66.67, 64.12, 46.0, 11.41, 5.13, 20.24, 29.3, 153.14, 41.02, 32.58, 87.75, 68.35, 54.74, 53.06, 157.39, 69.9, 50.91, 71.54, 11.78, -0.66, -2.02, -1.63, 1.46, -19.56, -31.16, -35.34, -45.69, 4.67, -32.68, -46.87, -38.08, -40.24, -48.28, -68.56, -47.21, -39.93]}, {"name": "KIWOOM 200TR", "category": "공격자산", "isDefensive": false, "data": [-22.77, -18.03, 14.98, 6.71, 12.84, 39.61, 0.05, -26.09, -62.16, 20.43, 11.69, 34.08, 42.45, 36.92, 30.1, 4.17, 78.56, 98.27, 80.25, 47.01, 48.86, 47.21, 36.72, 37.52, 4.23, 7.29, -9.23, -13.3, -23.53, 14.76, -42.91, -8.93, -9.11, -14.25, -8.76, -71.06, -2.5, -19.05, -61.38, -0.98, 21.19, -26.75, 32.86, -12.67, 24.65, 13.57, 23.66, 17.14, 19.47, -4.84, -2.2, -32.06, 32.04, 39.93, -6.42, 30.89, 36.56, 15.4, 2.1, 31.69, 12.03, -7.68, -12.93, -31.17, -22.62, 6.22, -2.61, 3.26, -2.93, 34.55, 85.84, 68.36, 35.34, 75.09, 153.54, 114.01, 66.84, 73.37, 83.28, 160.47, 186.61, 175.64, 246.26, 114.79, 22.94, 159.62, 204.55, 238.34, 288.03, 249.77, 208.31, 2.97, -25.71, 22.64, 6.93, 39.52, -60.18, -37.2, -39.33, -60.93, -58.79, -43.48]}, {"name": "ACE 아시아TOP50", "category": "공격자산", "isDefensive": false, "data": [4.03, -5.71, 9.5, 6.06, 15.68, 44.72, 10.35, 10.8, -42.89, 22.26, -0.45, 37.7, 46.37, 44.29, 4.63, 20.77, 48.3, 46.61, 78.28, 39.32, 27.65, 23.0, 4.36, 17.52, -30.41, -2.2, -15.6, 0.86, -25.66, -3.84, -7.9, -29.26, -20.76, -35.87, -12.05, -8.73, -24.83, 0.24, -53.32, -57.43, 27.94, -17.08, 50.77, -7.33, 27.28, 6.99, -5.9, 9.39, 13.75, -15.31, -13.14, -17.63, -0.79, 8.24, -14.38, 11.95, 40.03, 41.4, 39.25, 48.78, 20.62, 13.89, 34.61, 2.71, 46.67, 25.04, 56.12, 6.5, -18.02, 18.77, 28.2, 53.33, 29.16, 73.3, 86.42, 61.8, 44.14, 39.69, 17.85, 75.15, 87.85, 58.93, 75.02, 37.51, -0.85, 68.99, 101.88, 112.35, 143.51, 119.22, 105.17, -7.25, -10.38, 0.45, -8.7, 13.97, -31.01, -35.26, -34.09, -53.5, -76.23, -46.17]}, {"name": "KODEX 모멘텀주", "category": "공격자산", "isDefensive": false, "data": [-27.95, -19.72, -5.09, -4.5, -3.89, 35.23, 5.36, -21.44, -54.23, 21.29, 31.75, 65.34, 70.62, 62.22, 31.74, 5.59, 72.99, 92.38, 79.42, 26.12, 43.49, 31.76, 23.59, 38.26, 6.6, 2.14, -14.1, -12.63, -19.87, -3.53, -74.07, -15.7, 0.59, -19.62, -5.38, -72.69, -10.38, -8.23, -68.48, 5.05, 10.95, -32.3, 24.51, 0.75, 44.51, 22.62, 7.29, 31.07, 100.32, 14.35, -15.85, -77.08, 28.02, 20.44, -18.4, 46.38, 48.82, 27.68, 22.11, 55.3, 6.7, -4.03, 12.41, -20.42, -0.28, 39.57, 12.51, 0.81, 17.52, 60.1, 111.9, 72.91, 44.78, 70.72, 125.38, 98.33, 44.01, 51.06, 67.59, 146.29, 175.86, 144.19, 207.78, 98.92, 2.7, 139.72, 197.52, 235.25, 288.38, 244.41, 208.12, -33.96, -39.3, 29.61, -2.56, 38.04, -64.63, -39.12, -53.29, -68.47, -60.22, -48.87]}]};
+
+    const defaultPortfolio = JSON.parse(JSON.stringify(rawPortfolio));
+    let currentPortfolio = JSON.parse(JSON.stringify(rawPortfolio));
+
+    const STORAGE_KEY = "mirae_pension_holdings_v1";
+    let userState = { accountType: "PENSION", cash: 0, bufferPct: 0.3, holdings: {} };
+
+    let rankChartInstance = null;
+    let trendChartInstance = null;
+    let currentPeriod = "6M";
+    let currentGroup = "CORE";
+
+    function formatNumber(num) {
+        return Math.round(num).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+
+    function parseAmount(str) {
+        return parseInt(String(str || "").replace(/[^0-9]/g, ""), 10) || 0;
+    }
+
+    function shortName(name) {
+        return String(name).replace(/^(KODEX iShares|KODEX |TIGER |KIWOOM |ACE |RISE )/, "");
+    }
+
+    // 0 기준선 강조 플러그인
+    const zeroLinePlugin = {
+        id: "zeroLinePlugin",
+        beforeDraw(chart, args, opts) {
+            const { ctx, chartArea, scales } = chart;
+            if (!chartArea) return;
+            ctx.save();
+            ctx.strokeStyle = "#0f172a";
+            ctx.lineWidth = 1.5;
+            if (opts && opts.axis === "x" && scales.x) {
+                const x0 = scales.x.getPixelForValue(0);
+                if (x0 >= chartArea.left && x0 <= chartArea.right) {
+                    ctx.beginPath();
+                    ctx.moveTo(x0, chartArea.top);
+                    ctx.lineTo(x0, chartArea.bottom);
+                    ctx.stroke();
+                }
+            } else if (scales.y) {
+                const y0 = scales.y.getPixelForValue(0);
+                if (y0 >= chartArea.top && y0 <= chartArea.bottom) {
+                    ctx.beginPath();
+                    ctx.moveTo(chartArea.left, y0);
+                    ctx.lineTo(chartArea.right, y0);
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
+        }
+    };
+
+    function renderPortfolio() {
+        const tbody = document.getElementById("portfolioTableBody");
+        const mCards = document.getElementById("portfolioMobileCards");
+        tbody.innerHTML = "";
+        mCards.innerHTML = "";
+        const totalAmount = parseAmount(document.getElementById("totalAmountInput").value);
+
+        currentPortfolio.forEach((item, index) => {
+            const isCash = item.Code === "-" || item.자산군 === "현금성자산";
+            const isDef = String(item.분류).includes("수비");
+            const badgeCls = isDef ? "badge-def" : "badge-atk";
+            const catShort = isDef ? "수비" : "공격";
+
+            const deltaHtml = isCash ? `<span class="delta-neutral">-</span>`
+                : item.delta_M > 0 ? `<span class="delta-up">▲ ${item.delta_M.toFixed(1)}</span>`
+                : item.delta_M < 0 ? `<span class="delta-down">▼ ${Math.abs(item.delta_M).toFixed(1)}</span>`
+                : `<span class="delta-neutral">-</span>`;
+
+            const calcAmount = Math.round(totalAmount * (item.비중 / 100));
+            const calcQty = isCash ? "-" : (item.close > 0 ? formatNumber(Math.floor(calcAmount / item.close)) + "주" : "0주");
+            const priceDisplay = isCash ? "-" : formatNumber(item.close) + "원";
+            const mScoreDisplay = isCash ? "-" : (item.M_score >= 0 ? "+" : "") + item.M_score.toFixed(1);
+
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td style="text-align:center;"><span class="badge ${badgeCls}">${catShort}</span></td>
+                <td style="font-size:12.5px; color:#475569;">${item.배분구분 || ""}</td>
+                <td><strong>${item.명칭}</strong> ${!isCash ? `<span style="font-size:11.5px; color:#94a3b8; font-family:monospace;">(${item.Code})</span>` : ""}</td>
+                <td style="text-align:right;">${priceDisplay}</td>
+                <td style="text-align:right; font-weight:800;">${mScoreDisplay}</td>
+                <td style="text-align:center;">${deltaHtml}</td>
+                <td style="text-align:center;">
+                    <input type="number" class="weight-input" min="0" max="100" value="${item.비중}" onchange="onWeightChange(${index}, this.value)">
+                </td>
+                <td style="text-align:right; font-weight:800;">${formatNumber(calcAmount)}원</td>
+                <td style="text-align:right; font-weight:700; color:#334155;">${calcQty}</td>
+            `;
+            tbody.appendChild(tr);
+
+            const card = document.createElement("div");
+            card.className = "p-card";
+            card.innerHTML = `
+                <div class="p-card-top">
+                    <div>
+                        <div style="margin-bottom:4px;">
+                            <span class="badge ${badgeCls}">${catShort}</span>
+                            <span style="font-size:12px; color:#475569; font-weight:700; margin-left:4px;">${item.배분구분 || ""}</span>
+                        </div>
+                        <div class="p-card-name">${item.명칭}</div>
+                        ${!isCash ? `<div class="p-card-code">코드 ${item.Code} · 현재가 ${priceDisplay}</div>` : ""}
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:11px; color:#64748b;">비중(%)</div>
+                        <input type="number" class="weight-input" min="0" max="100" value="${item.비중}" onchange="onWeightChange(${index}, this.value)">
+                    </div>
+                </div>
+                <div class="p-card-grid">
+                    <div>
+                        <div class="p-stat-label">M-Score</div>
+                        <div class="p-stat-val">${mScoreDisplay} <span style="font-size:11.5px;">${deltaHtml}</span></div>
+                    </div>
+                    <div>
+                        <div class="p-stat-label">목표 매수금액</div>
+                        <div class="p-stat-val">${formatNumber(calcAmount)}원</div>
+                    </div>
+                    <div>
+                        <div class="p-stat-label">목표 수량</div>
+                        <div class="p-stat-val" style="color:var(--up-red);">${calcQty}</div>
+                    </div>
+                </div>
+            `;
+            mCards.appendChild(card);
+        });
+
+        updateWeightSum();
+        renderOrderSheet();
+    }
+
+    function onWeightChange(index, newWeight) {
+        currentPortfolio[index].비중 = parseFloat(newWeight) || 0;
+        renderPortfolio();
+    }
+
+    function updateWeightSum() {
+        const sum = currentPortfolio.reduce((acc, cur) => acc + cur.비중, 0);
+        const badge = document.getElementById("weightSumBadge");
+        if (Math.abs(sum - 100) < 0.01) {
+            badge.className = "weight-sum-badge weight-ok";
+            badge.innerText = "비중 합계 100% (정상)";
+        } else {
+            badge.className = "weight-sum-badge weight-warn";
+            badge.innerText = `합계 ${sum}% (100% 필요)`;
+        }
+    }
+
+    function updatePortfolio() {
+        const input = document.getElementById("totalAmountInput");
+        input.value = formatNumber(parseAmount(input.value));
+        renderPortfolio();
+    }
+
+    function resetToDefaultWeights() {
+        currentPortfolio = JSON.parse(JSON.stringify(defaultPortfolio));
+        renderPortfolio();
+    }
+
+    // === 미래에셋 연금 주문표 로직 ===
+    function loadUserState() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                userState = Object.assign(userState, parsed);
+            }
+        } catch (e) {}
+        document.getElementById("accountTypeSelect").value = userState.accountType || "PENSION";
+        document.getElementById("holdingCashInput").value = formatNumber(userState.cash || 0);
+        document.getElementById("bufferPctInput").value = userState.bufferPct ?? 0.3;
+
+        const sel = document.getElementById("addStockSelect");
+        sel.innerHTML = "";
+        allRanksData.forEach(r => {
+            const opt = document.createElement("option");
+            opt.value = r.Code;
+            opt.textContent = `${r.명칭} (${r.Code})`;
+            sel.appendChild(opt);
+        });
+    }
+
+    function saveUserState() {
+        userState.accountType = document.getElementById("accountTypeSelect").value;
+        userState.cash = parseAmount(document.getElementById("holdingCashInput").value);
+        userState.bufferPct = parseFloat(document.getElementById("bufferPctInput").value) || 0;
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(userState));
+        } catch (e) {}
+    }
+
+    function onCashInput() {
+        const el = document.getElementById("holdingCashInput");
+        el.value = formatNumber(parseAmount(el.value));
+        saveAndRenderOrderSheet();
+    }
+
+    function addHoldingItem() {
+        const code = document.getElementById("addStockSelect").value;
+        const qty = parseInt(document.getElementById("addStockQty").value, 10) || 0;
+        if (!code || qty <= 0) return;
+        userState.holdings[code] = (userState.holdings[code] || 0) + qty;
+        document.getElementById("addStockQty").value = "";
+        saveAndRenderOrderSheet();
+    }
+
+    function updateHoldingQty(code, val) {
+        const q = parseInt(val, 10) || 0;
+        if (q <= 0) delete userState.holdings[code];
+        else userState.holdings[code] = q;
+        saveAndRenderOrderSheet();
+    }
+
+    function clearAllHoldings() {
+        userState.holdings = {};
+        userState.cash = 0;
+        document.getElementById("holdingCashInput").value = "0";
+        saveAndRenderOrderSheet();
+    }
+
+    function getPriceMap() {
+        const map = {};
+        const nameMap = {};
+        allRanksData.forEach(r => { map[r.Code] = r.close; nameMap[r.Code] = r.명칭; });
+        currentPortfolio.forEach(r => { if (r.Code !== "-") { map[r.Code] = r.close; nameMap[r.Code] = r.명칭; } });
+        return { map, nameMap };
+    }
+
+    function syncTotalFromHoldings() {
+        const { map } = getPriceMap();
+        let evalSum = parseAmount(document.getElementById("holdingCashInput").value);
+        Object.entries(userState.holdings).forEach(([code, qty]) => {
+            evalSum += (map[code] || 0) * qty;
+        });
+        if (evalSum > 0) {
+            document.getElementById("totalAmountInput").value = formatNumber(evalSum);
+            updatePortfolio();
+        }
+    }
+
+    function adoptTargetAsHoldings() {
+        const totalAmount = parseAmount(document.getElementById("totalAmountInput").value);
+        const buf = parseFloat(document.getElementById("bufferPctInput").value) || 0;
+        const investable = totalAmount * (1 - buf / 100);
+        const nextHoldings = {};
+        let spent = 0;
+        currentPortfolio.forEach(item => {
+            if (item.Code !== "-" && item.close > 0) {
+                const q = Math.floor((investable * (item.비중 / 100)) / item.close);
+                if (q > 0) {
+                    nextHoldings[item.Code] = q;
+                    spent += q * item.close;
+                }
+            }
+        });
+        userState.holdings = nextHoldings;
+        userState.cash = Math.max(0, totalAmount - spent);
+        document.getElementById("holdingCashInput").value = formatNumber(userState.cash);
+        saveAndRenderOrderSheet();
+        alert("현재 목표 수량을 내 기기 잔고로 저장했습니다! 다음 리밸런싱 날 리포트를 열면 자동으로 차액 매도·매수 주수가 계산됩니다.");
+    }
+
+    function saveAndRenderOrderSheet() {
+        saveUserState();
+        renderOrderSheet();
+    }
+
+    let latestOrderText = "";
+
+    function renderOrderSheet() {
+        const { map: priceMap, nameMap } = getPriceMap();
+        const container = document.getElementById("holdingItemsContainer");
+        container.innerHTML = "";
+
+        const holdingCodes = Object.keys(userState.holdings).filter(c => userState.holdings[c] > 0);
+        holdingCodes.forEach(code => {
+            const qty = userState.holdings[code];
+            const px = priceMap[code] || 0;
+            const div = document.createElement("div");
+            div.className = "holding-item";
+            div.innerHTML = `
+                <div>
+                    <strong>${nameMap[code] || code}</strong>
+                    <span style="font-size:12px; color:#64748b; font-family:monospace;">(${code})</span>
+                    <span style="font-size:12.5px; color:#475569; margin-left:6px;">평가 ${formatNumber(px * qty)}원</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <input type="number" class="weight-input" style="width:78px;" min="0" value="${qty}" onchange="updateHoldingQty('${code}', this.value)">
+                    <span style="font-size:13px; font-weight:700;">주</span>
+                    <button class="btn" style="padding:4px 8px; color:#dc2626;" onclick="updateHoldingQty('${code}', 0)">삭제</button>
+                </div>
+            `;
+            container.appendChild(div);
+        });
+
+        // IRP 안전자산 30% 체크
+        const irpBanner = document.getElementById("irpCheckBanner");
+        if (userState.accountType === "IRP") {
+            const defWeight = currentPortfolio
+                .filter(item => String(item.분류).includes("수비"))
+                .reduce((acc, cur) => acc + (cur.비중 || 0), 0);
+            irpBanner.style.display = "block";
+            if (defWeight >= 30) {
+                irpBanner.style.background = "var(--green-bg)";
+                irpBanner.style.color = "var(--green-ok)";
+                irpBanner.style.border = "1px solid #a7f3d0";
+                irpBanner.innerHTML = `✅ 퇴직연금(IRP) 안전자산 의무비중(30%) 충족: 현재 수비자산 배정 합계 <strong>${defWeight}%</strong>`;
+            } else {
+                irpBanner.style.background = "var(--amber-bg)";
+                irpBanner.style.color = "var(--amber-warn)";
+                irpBanner.style.border = "1px solid #fde68a";
+                irpBanner.innerHTML = `⚠️ 퇴직연금(IRP) 주의: 현재 수비자산 합계가 <strong>${defWeight}%</strong>입니다. IRP 계좌에서는 안전자산을 최소 30% 이상 유지해야 합니다.`;
+            }
+        } else {
+            irpBanner.style.display = "none";
+        }
+
+        const totalAmount = parseAmount(document.getElementById("totalAmountInput").value);
+        const buf = parseFloat(document.getElementById("bufferPctInput").value) || 0;
+        const investable = totalAmount * (1 - buf / 100);
+
+        const targetMap = {};
+        currentPortfolio.forEach(item => {
+            if (item.Code !== "-" && item.close > 0) {
+                targetMap[item.Code] = Math.floor((investable * (item.비중 / 100)) / item.close);
+            }
+        });
+
+        const allCodes = Array.from(new Set([...holdingCodes, ...Object.keys(targetMap)]));
+        const sells = [];
+        const buys = [];
+
+        allCodes.forEach(code => {
+            const curQ = userState.holdings[code] || 0;
+            const tgtQ = targetMap[code] || 0;
+            const diff = tgtQ - curQ;
+            const px = priceMap[code] || 0;
+            if (diff < 0) {
+                sells.push({ code, name: nameMap[code] || code, curQ, tgtQ, qty: Math.abs(diff), full: tgtQ === 0, amt: Math.abs(diff) * px });
+            } else if (diff > 0) {
+                buys.push({ code, name: nameMap[code] || code, curQ, tgtQ, qty: diff, isNew: curQ === 0, amt: diff * px });
+            }
+        });
+
+        sells.sort((a, b) => (b.full - a.full) || (b.amt - a.amt));
+        buys.sort((a, b) => b.amt - a.amt);
+
+        const sellEl = document.getElementById("sellOrdersList");
+        const buyEl = document.getElementById("buyOrdersList");
+
+        if (sells.length === 0) {
+            sellEl.innerHTML = `<div style="font-size:13px; color:#64748b; padding:6px 0;">매도할 종목이 없습니다.</div>`;
+        } else {
+            sellEl.innerHTML = sells.map(s => `
+                <div class="order-line">
+                    <div>
+                        <strong>${s.name}</strong> <span style="font-size:11.5px; color:#64748b;">(${s.code})</span>
+                        <div style="font-size:11.5px; color:#64748b;">${s.full ? "전량 청산" : `비중 축소 (${s.curQ}→${s.tgtQ}주)`} · 약 ${formatNumber(s.amt)}원</div>
+                    </div>
+                    <span class="badge badge-sell">-${formatNumber(s.qty)}주 매도</span>
+                </div>
+            `).join("");
+        }
+
+        if (buys.length === 0) {
+            buyEl.innerHTML = `<div style="font-size:13px; color:#64748b; padding:6px 0;">추가 매수할 종목이 없습니다.</div>`;
+        } else {
+            buyEl.innerHTML = buys.map(b => `
+                <div class="order-line">
+                    <div>
+                        <strong>${b.name}</strong> <span style="font-size:11.5px; color:#64748b;">(${b.code})</span>
+                        <div style="font-size:11.5px; color:#64748b;">${b.isNew ? "신규 편입" : `비중 확대 (${b.curQ}→${b.tgtQ}주)`} · 약 ${formatNumber(b.amt)}원</div>
+                    </div>
+                    <span class="badge badge-buy">+${formatNumber(b.qty)}주 매수</span>
+                </div>
+            `).join("");
+        }
+
+        const txtLines = [`[미래에셋 연금 리밸런싱 주문표 (2026-12-30)]`, `총 기준금액: ${formatNumber(totalAmount)}원 (여유율 ${buf}%)`, ""];
+        txtLines.push("1. 먼저 매도");
+        if (sells.length === 0) txtLines.push("- 없음");
+        else sells.forEach(s => txtLines.push(`- ${s.name} (${s.code}): ${formatNumber(s.qty)}주 매도 (${s.full ? "전량" : s.curQ + "->" + s.tgtQ + "주"})`));
+        txtLines.push("");
+        txtLines.push("2. 체결 후 매수");
+        if (buys.length === 0) txtLines.push("- 없음");
+        else buys.forEach(b => txtLines.push(`- ${b.name} (${b.code}): ${formatNumber(b.qty)}주 매수 (${b.isNew ? "신규" : b.curQ + "->" + b.tgtQ + "주"})`));
+        latestOrderText = txtLines.join("\n");
+    }
+
+    function copyOrderSheetText() {
+        navigator.clipboard.writeText(latestOrderText).then(() => {
+            alert("미래에셋 주문표가 클립보드에 복사되었습니다!");
+        });
+    }
+
+    // === 수평 바 랭킹 차트 ===
+    function renderRankBarChart() {
+        const selectedCodes = new Set(currentPortfolio.map(r => r.Code));
+        const labels = allRanksData.map(r => (selectedCodes.has(r.Code) ? "★ " : "") + shortName(r.명칭));
+        const values = allRanksData.map(r => r.M_score);
+        const bgColors = allRanksData.map(r => {
+            const sel = selectedCodes.has(r.Code);
+            if (r.M_score >= 0) return sel ? "#dc2626" : "#fca5a5";
+            return sel ? "#2563eb" : "#93c5fd";
+        });
+
+        const ctx = document.getElementById("rankBarChart").getContext("2d");
+        if (rankChartInstance) rankChartInstance.destroy();
+        rankChartInstance = new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: "M-Score",
+                    data: values,
+                    backgroundColor: bgColors,
+                    borderRadius: 5,
+                    barThickness: 18
+                }]
+            },
+            options: {
+                indexAxis: "y",
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    zeroLinePlugin: { axis: "x" },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ` M-Score: ${ctx.parsed.x >= 0 ? "+" : ""}${ctx.parsed.x.toFixed(2)}`
+                        }
+                    }
+                },
+                scales: {
+                    x: { grid: { color: "#f1f5f9" } },
+                    y: {
+                        grid: { display: false },
+                        ticks: { font: { size: 12, weight: "bold" }, color: "#1e293b" }
+                    }
+                }
+            },
+            plugins: [zeroLinePlugin]
+        });
+    }
+
+    // === 시계열 차트 (종목 그룹 필터 + 기간 필터) ===
+    function setTrendPeriod(period) {
+        currentPeriod = period;
+        document.querySelectorAll("#periodChips .chip").forEach(btn => {
+            btn.classList.toggle("active", btn.innerText === (period === "3M" ? "3개월" : period === "6M" ? "6개월" : period === "1Y" ? "1년" : "전체"));
+        });
+        renderTrendChart();
+    }
+
+    function setTrendGroup(group) {
+        currentGroup = group;
+        const mapTxt = { CORE: "★ 핵심 추천 + 대표지수", DEF: "🛡️ 수비자산만", ATK: "⚔️ 공격자산만", ALL: "전체 보기" };
+        document.querySelectorAll("#groupChips .chip").forEach(btn => {
+            btn.classList.toggle("active", btn.innerText === mapTxt[group]);
+        });
+        renderTrendChart();
+    }
+
+    function renderTrendChart() {
+        if (!fullTrendData || !fullTrendData.dates) return;
+        const totalPoints = fullTrendData.dates.length;
+        let startIndex = 0;
+        if (currentPeriod === "3M") startIndex = Math.max(0, totalPoints - 6);
+        else if (currentPeriod === "6M") startIndex = Math.max(0, totalPoints - 12);
+        else if (currentPeriod === "1Y") startIndex = Math.max(0, totalPoints - 24);
+
+        const filteredDates = fullTrendData.dates.slice(startIndex);
+        const coreNames = new Set(currentPortfolio.filter(r => r.Code !== "-").map(r => r.명칭));
+        coreNames.add("KODEX 미국S&P500");
+        coreNames.add("KIWOOM 200TR");
+
+        const filteredSeries = fullTrendData.series.filter(s => {
+            if (currentGroup === "CORE") return coreNames.has(s.name);
+            if (currentGroup === "DEF") return s.isDefensive;
+            if (currentGroup === "ATK") return !s.isDefensive;
+            return true;
+        });
+
+        let minVal = 0;
+        let maxVal = 0;
+        const palette = ["#dc2626", "#2563eb", "#059669", "#d97706", "#7c3aed", "#0891b2", "#be185d", "#475569", "#ea580c", "#4f46e5"];
+
+        const datasets = filteredSeries.map((s, idx) => {
+            const sliced = s.data.slice(startIndex);
+            sliced.forEach(v => {
+                if (v !== null && v !== undefined) {
+                    if (v < minVal) minVal = v;
+                    if (v > maxVal) maxVal = v;
+                }
+            });
+            return {
+                label: shortName(s.name) + (s.isDefensive ? "(수비)" : ""),
+                data: sliced,
+                borderColor: palette[idx % palette.length],
+                backgroundColor: "transparent",
+                borderDash: s.isDefensive ? [6, 4] : [],
+                borderWidth: 2.5,
+                tension: 0.25,
+                pointRadius: sliced.length > 24 ? 2 : 3.5,
+                pointHoverRadius: 6
+            };
+        });
+
+        const pad = Math.max(6, (maxVal - minVal) * 0.12);
+        const yMin = Math.floor(minVal - pad);
+        const yMax = Math.ceil(maxVal + pad);
+
+        if (trendChartInstance) trendChartInstance.destroy();
+        const ctx = document.getElementById("trendChart").getContext("2d");
+        trendChartInstance = new Chart(ctx, {
+            type: "line",
+            data: { labels: filteredDates, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: "index", intersect: false },
+                scales: {
+                    y: { min: yMin, max: yMax, grid: { color: "#f1f5f9" } },
+                    x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } }
+                },
+                plugins: {
+                    zeroLinePlugin: { axis: "y" },
+                    legend: { position: "bottom", labels: { boxWidth: 12, padding: 12, font: { size: 12, weight: "bold" } } },
+                    tooltip: { padding: 10 }
+                }
+            },
+            plugins: [zeroLinePlugin]
+        });
+    }
+
+    window.onload = function() {
+        loadUserState();
+        renderPortfolio();
+        renderRankBarChart();
+        renderTrendChart();
+    };
+</script>
+</body>
+</html>
